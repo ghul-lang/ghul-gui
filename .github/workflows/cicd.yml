@@ -71,9 +71,9 @@ jobs:
         curl -fsSL --retry 5 https://raw.githubusercontent.com/ghul-lang/ghul-cli/main/install.sh | sh
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-    - name: Install Xlib
+    - name: Install Xlib and OpenGL ES
       if: ${{ matrix.target == 'llvm' }}
-      run: sudo apt-get update && sudo apt-get install -y libx11-6
+      run: sudo apt-get update && sudo apt-get install -y libx11-6 libegl1 libgles2
 
     - name: Run the tests
       working-directory: tests
@@ -92,10 +92,10 @@ jobs:
         curl -fsSL --retry 5 https://raw.githubusercontent.com/ghul-lang/ghul-cli/main/install.sh | sh
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-    - name: Install a virtual display
-      run: sudo apt-get update && sudo apt-get install -y libx11-6 xvfb xdotool
+    - name: Install a virtual display with software OpenGL ES
+      run: sudo apt-get update && sudo apt-get install -y libx11-6 libegl1 libgles2 libgl1-mesa-dri xvfb xdotool imagemagick
 
-    - name: Use the example on a virtual display
+    - name: Use the examples on a virtual display
       run: scripts/display-test.sh
 
   create-release:

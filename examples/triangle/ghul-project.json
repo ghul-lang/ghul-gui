@@ -1,0 +1,11 @@
+{
+    "name": "triangle",
+    "kind": "program",
+    "targets": ["llvm"],
+    "sources": ["*.ghul"],
+    "dependencies": {
+        "ghul-runtime": { "version": ">=63.11.0" },
+        "ghul-gui": { "path": "../.." }
+    },
+    "llvm": { "link-mode": "dynamic" }
+}

@@ -14,13 +14,16 @@ widgets, drawn with ghul-raster. A project names this repository in its
 There is no package. A release is a git tag.
 
 It is for the llvm target on Linux, where it opens a window through Xlib. It
-compiles for wasm, where `open_window` returns `IO.Error.UNSUPPORTED`.
+compiles for wasm, where `open_window` and `open_gl_window` return
+`IO.Error.UNSUPPORTED`.
 
 ## What to watch for here
 
 - **Nothing X11-specific in a public name, signature or doc comment.** X11 is
-  one backend, kept in `src/x11.ghul`. A program is written against `Window`,
-  `Event` and the widgets.
+  one backend, kept in `src/x11.ghul` and `src/x11-gl.ghul`. A program is written
+  against `Window`, `GLWindow`, `Event` and the widgets.
+- **`GL` is OpenGL ES 2.0 and no more,** so that it can be provided by WebGL
+  too. Nothing from desktop OpenGL or a later ES version.
 - **No .NET.** No `System.*`, no `DllImport`, nothing that only a .NET build has.
 - **C struct layouts.** A field added to or removed from a `@layout("c")` struct
   has to match Xlib's own on a 64-bit machine, and `_X_EVENT` has to stay 24

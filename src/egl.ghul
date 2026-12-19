@@ -1,0 +1,235 @@
+@@IF.not.wasm()
+
+namespace Gui is
+    use default
+    use Ghul.Interop.PINNER
+
+    class _EGL is
+        @extern("libEGL.so.1", "eglGetDisplay")
+        get_display(native: word) -> word static;
+        @extern("libEGL.so.1", "eglInitialize")
+        initialize(display: word, major: int ref, minor: int ref) -> int static;
+        @extern("libEGL.so.1", "eglBindAPI")
+        bind_api(api: int) -> int static;
+        @extern("libEGL.so.1", "eglChooseConfig")
+        choose_config(display: word, wanted: word, configs: word, size: int, count: int ref) -> int static;
+        @extern("libEGL.so.1", "eglGetConfigAttrib")
+        config_attribute(display: word, config: word, name: int, value: int ref) -> int static;
+        @extern("libEGL.so.1", "eglCreateWindowSurface")
+        create_surface(display: word, config: word, window: word, wanted: word) -> word static;
+        @extern("libEGL.so.1", "eglCreateContext")
+        create_context(display: word, config: word, share: word, wanted: word) -> word static;
+        @extern("libEGL.so.1", "eglMakeCurrent")
+        make_current(display: word, draw: word, read: word, context: word) -> int static;
+        @extern("libEGL.so.1", "eglSwapBuffers")
+        swap_buffers(display: word, surface: word) -> int static;
+        @extern("libEGL.so.1", "eglTerminate")
+        terminate(display: word) -> int static;
+
+        init() is si
+    si
+
+    class _GLES is
+        @extern("libGLESv2.so.2", "glGetString", result = "copy")
+        get_string(name: int) -> string? static;
+        @extern("libGLESv2.so.2", "glCreateShader")
+        create_shader(kind: int) -> int static;
+        @extern("libGLESv2.so.2", "glShaderSource")
+        shader_source(shader: int, count: int, texts: word ref, lengths: word) static;
+        @extern("libGLESv2.so.2", "glCompileShader")
+        compile_shader(shader: int) static;
+        @extern("libGLESv2.so.2", "glGetShaderiv")
+        shader_parameter(shader: int, name: int, value: int ref) static;
+        @extern("libGLESv2.so.2", "glGetShaderInfoLog")
+        shader_log(shader: int, size: int, length: int ref, text: ARRAY[ubyte]) static;
+        @extern("libGLESv2.so.2", "glDeleteShader")
+        delete_shader(shader: int) static;
+        @extern("libGLESv2.so.2", "glCreateProgram")
+        create_program() -> int static;
+        @extern("libGLESv2.so.2", "glAttachShader")
+        attach_shader(program: int, shader: int) static;
+        @extern("libGLESv2.so.2", "glLinkProgram")
+        link_program(program: int) static;
+        @extern("libGLESv2.so.2", "glGetProgramiv")
+        program_parameter(program: int, name: int, value: int ref) static;
+        @extern("libGLESv2.so.2", "glGetProgramInfoLog")
+        program_log(program: int, size: int, length: int ref, text: ARRAY[ubyte]) static;
+        @extern("libGLESv2.so.2", "glUseProgram")
+        use_program(program: int) static;
+        @extern("libGLESv2.so.2", "glGenBuffers")
+        generate_buffers(count: int, buffer: int ref) static;
+        @extern("libGLESv2.so.2", "glBindBuffer")
+        bind_buffer(target: int, buffer: int) static;
+        @extern("libGLESv2.so.2", "glBufferData")
+        buffer_data(target: int, size: word, data: word, usage: int) static;
+        @extern("libGLESv2.so.2", "glGetAttribLocation")
+        attribute_location(program: int, name: string) -> int static;
+        @extern("libGLESv2.so.2", "glGetUniformLocation")
+        uniform_location(program: int, name: string) -> int static;
+        @extern("libGLESv2.so.2", "glEnableVertexAttribArray")
+        enable_attribute(location: int) static;
+        @extern("libGLESv2.so.2", "glVertexAttribPointer")
+        attribute_pointer(location: int, size: int, kind: int, normalized: ubyte, stride: int, offset: word) static;
+        @extern("libGLESv2.so.2", "glUniform1f")
+        uniform_1(location: int, x: single) static;
+        @extern("libGLESv2.so.2", "glUniform2f")
+        uniform_2(location: int, x: single, y: single) static;
+        @extern("libGLESv2.so.2", "glUniform3f")
+        uniform_3(location: int, x: single, y: single, z: single) static;
+        @extern("libGLESv2.so.2", "glUniform4f")
+        uniform_4(location: int, x: single, y: single, z: single, w: single) static;
+        @extern("libGLESv2.so.2", "glUniformMatrix4fv")
+        uniform_matrix(location: int, count: int, transpose: ubyte, values: word) static;
+        @extern("libGLESv2.so.2", "glEnable")
+        enable(feature: int) static;
+        @extern("libGLESv2.so.2", "glDisable")
+        disable(feature: int) static;
+        @extern("libGLESv2.so.2", "glClearColor")
+        clear_color(red: single, green: single, blue: single, alpha: single) static;
+        @extern("libGLESv2.so.2", "glClear")
+        clear(what: int) static;
+        @extern("libGLESv2.so.2", "glDrawArrays")
+        draw_arrays(mode: int, first: int, count: int) static;
+
+        init() is si
+    si
+
+    class _ES_GL: GL is
+        _ARRAY_BUFFER: int static => 0x8892
+
+        version: string => _GLES.get_string(0x1F02) ?? ""
+        shading_language_version: string => _GLES.get_string(0x8B8C) ?? ""
+
+        init() is si
+
+        create_program(vertex: string, fragment: string) -> int is
+            let shaders = [_compile(0x8B31, "vertex", vertex), _compile(0x8B30, "fragment", fragment)]
+            let program = _GLES.create_program()
+
+            for shader in shaders do
+                _GLES.attach_shader(program, shader)
+                _GLES.delete_shader(shader)
+            od
+
+            _GLES.link_program(program)
+
+            let linked mut = 0
+
+            _GLES.program_parameter(program, 0x8B82, linked ref)
+
+            if linked == 0 then
+                let text = repeat(0ub, 4096) |> ARRAY()
+                let length mut = 0
+
+                _GLES.program_log(program, text.count, length ref, text)
+
+                throw Ghul.ArgumentException("the shaders don't link: {_text(text, length)}")
+            fi
+
+            return program
+        si
+
+        _compile(kind: int, name: string, source: string) -> int static is
+            let shader = _GLES.create_shader(kind)
+            let bytes = (Text.Encoding.utf8.get_bytes(source) ++ [0ub]) |> ARRAY()
+            let pinner = use PINNER()
+            let at mut = pinner.pin(bytes)
+
+            _GLES.shader_source(shader, 1, at ref, 0w)
+            _GLES.compile_shader(shader)
+
+            let compiled mut = 0
+
+            _GLES.shader_parameter(shader, 0x8B81, compiled ref)
+
+            if compiled == 0 then
+                let text = repeat(0ub, 4096) |> ARRAY()
+                let length mut = 0
+
+                _GLES.shader_log(shader, text.count, length ref, text)
+
+                throw Ghul.ArgumentException("the {name} shader doesn't compile: {_text(text, length)}")
+            fi
+
+            return shader
+        si
+
+        _text(text: ARRAY[ubyte], length: int) -> string static =>
+            Text.Encoding.utf8.get_string(text |> take(length) |> ARRAY())
+
+        use_program(program: int) is
+            _GLES.use_program(program)
+        si
+
+        create_buffer(values: double[]) -> int is
+            let singles = values |> map(v => single(v)) |> ARRAY()
+            let buffer mut = 0
+
+            let pinner = use PINNER()
+
+            _GLES.generate_buffers(1, buffer ref)
+            _GLES.bind_buffer(_ARRAY_BUFFER, buffer)
+            _GLES.buffer_data(_ARRAY_BUFFER, word(singles.count * 4), pinner.pin(singles), 0x88E4)
+
+            return buffer
+        si
+
+        attribute_location(program: int, name: string) -> int => _GLES.attribute_location(program, name)
+
+        uniform_location(program: int, name: string) -> int => _GLES.uniform_location(program, name)
+
+        vertex_attribute(location: int, buffer: int, size: int, stride: int, offset: int) is
+            _GLES.bind_buffer(_ARRAY_BUFFER, buffer)
+            _GLES.enable_attribute(location)
+            _GLES.attribute_pointer(location, size, 0x1406, 0ub, stride * 4, word(offset * 4))
+        si
+
+        uniform(location: int, x: double) is
+            _GLES.uniform_1(location, single(x))
+        si
+
+        uniform(location: int, x: double, y: double) is
+            _GLES.uniform_2(location, single(x), single(y))
+        si
+
+        uniform(location: int, x: double, y: double, z: double) is
+            _GLES.uniform_3(location, single(x), single(y), single(z))
+        si
+
+        uniform(location: int, x: double, y: double, z: double, w: double) is
+            _GLES.uniform_4(location, single(x), single(y), single(z), single(w))
+        si
+
+        uniform_matrix(location: int, matrix: double[,]) is
+            if !(matrix.lengths =~ (4, 4)) then
+                throw Ghul.ArgumentException("a matrix has to have four rows and four columns")
+            fi
+
+            let singles = [single(matrix[row, column]) for column in 0..4 for row in 0..4] |> ARRAY()
+            let pinner = use PINNER()
+
+            _GLES.uniform_matrix(location, 1, 0ub, pinner.pin(singles))
+        si
+
+        enable(feature: Feature) is
+            _GLES.enable(cast int(feature))
+        si
+
+        disable(feature: Feature) is
+            _GLES.disable(cast int(feature))
+        si
+
+        clear_color(red: double, green: double, blue: double) is
+            _GLES.clear_color(single(red), single(green), single(blue), 1.0s)
+        si
+
+        clear() is
+            // The color and the depth.
+            _GLES.clear(0x4100)
+        si
+
+        draw(mode: DrawMode, first: int, count: int) is
+            _GLES.draw_arrays(cast int(mode), first, count)
+        si
+    si
+si
