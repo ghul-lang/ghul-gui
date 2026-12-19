@@ -1,0 +1,120 @@
+use default
+use Gui
+
+key(code: IO.KeyCode) -> Event =>
+    Event.KEY_DOWN(IO.Key(code, '\u0000', false, false, false))
+
+letter(letter: char) -> Event =>
+    Event.KEY_DOWN(IO.Key(IO.KeyCode.CHARACTER, letter, false, false, false))
+
+click(x: int, y: int) -> Event{} =>
+    [Event.POINTER_DOWN(x, y, 1), Event.POINTER_UP(x, y, 1)]
+
+@test()
+a_click_presses_the_button_under_the_pointer() is
+    let presses mut = 0
+    let form = Form(SCRIPTED_WINDOW(200, 100, click(30, 20)))
+
+    form.add(Button(10, 10, 80, "Press", () is presses = presses + 1 si))
+    form.add(Button(100, 10, 80, "Other", () is presses = presses + 10 si))
+    form.run()
+
+    assert presses == 1 else "{presses} presses"
+si
+
+@test()
+a_button_let_go_elsewhere_is_not_pressed() is
+    let presses mut = 0
+    let events: Event[] = [Event.POINTER_DOWN(30, 20, 1), Event.POINTER_UP(150, 90, 1)]
+    let form = Form(SCRIPTED_WINDOW(200, 100, events))
+
+    form.add(Button(10, 10, 80, "Press", () is presses = presses + 1 si))
+    form.run()
+
+    assert presses == 0 else "{presses} presses"
+si
+
+@test()
+a_button_that_is_not_enabled_ignores_clicks_and_keys() is
+    let presses mut = 0
+    let form = Form(SCRIPTED_WINDOW(
+        200, 100, click(30, 20) ++ [key(IO.KeyCode.TAB), key(IO.KeyCode.ENTER)]
+    ))
+
+    let button = form.add(Button(10, 10, 80, "Press", () is presses = presses + 1 si))
+
+    button.enabled = false
+    form.run()
+
+    assert presses == 0 else "{presses} presses"
+si
+
+@test()
+a_field_takes_what_is_typed_at_the_caret() is
+    let events =
+        click(20, 20) ++
+            [letter('a'), letter('c'), key(IO.KeyCode.LEFT), letter('b')] ++
+            [key(IO.KeyCode.END), letter('d'), key(IO.KeyCode.BACKSPACE)] ++
+            [key(IO.KeyCode.HOME), key(IO.KeyCode.DELETE)]
+
+    let form = Form(SCRIPTED_WINDOW(200, 100, events))
+    let entry = form.add(TextField(10, 10, 150, ""))
+
+    form.run()
+
+    assert entry.text =~ "bc" else "the text is {entry.text}"
+si
+
+@test()
+a_field_refuses_an_edit_it_does_not_accept() is
+    let form = Form(SCRIPTED_WINDOW(
+        200, 100, click(20, 20) ++ [letter('1'), letter('x'), letter('2')]
+    ))
+
+    let entry = form.add(TextField(
+        10, 10, 150, "", (text: string) => text |> all(c => c >= '0' /\ c <= '9'), (_: string) is si
+    ))
+
+    form.run()
+
+    assert entry.text =~ "12" else "the text is {entry.text}"
+si
+
+@test()
+tab_moves_the_keyboard_and_space_ticks_a_box() is
+    let form = Form(SCRIPTED_WINDOW(
+        200, 100, [key(IO.KeyCode.TAB), key(IO.KeyCode.TAB), letter(' ')]
+    ))
+
+    let first = form.add(CheckBox(10, 10, "First"))
+    let second = form.add(CheckBox(10, 40, "Second"))
+
+    form.run()
+
+    assert !first.checked /\ second.checked
+si
+
+@test()
+confirm_gives_the_answer_that_is_clicked() is
+    // The Yes button is at (60, 106) in a window this size.
+    let yes = Form(SCRIPTED_WINDOW(300, 200, click(70, 110)))
+    let no = Form(SCRIPTED_WINDOW(300, 200, click(170, 110)))
+    let escape = Form(SCRIPTED_WINDOW(300, 200, [key(IO.KeyCode.ESCAPE)]))
+
+    assert yes.confirm("Sure?")
+    assert !no.confirm("Sure?")
+    assert !escape.confirm("Sure?")
+si
+
+@test()
+each_frame_shows_the_widgets_as_they_were() is
+    let window = SCRIPTED_WINDOW(100, 40, [key(IO.KeyCode.TAB), letter(' ')])
+    let form = Form(window)
+
+    form.add(CheckBox(10, 10, "Tick"))
+    form.run()
+
+    assert window.frames.count == 3
+    assert window.frames[1].pixel(17, 26).red == 255ub
+    assert window.frames[2].pixel(17, 26).red < 64ub
+si

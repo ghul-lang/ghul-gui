@@ -1,0 +1,69 @@
+namespace Gui is
+    use Collections.LIST
+    use Raster.IMAGE
+
+    /// A window that shows a picture and reports what the user does.
+    trait Window: Ghul.Disposable is
+        /// The size of the window's picture, in pixels.
+        width: int
+        height: int
+
+        /// Shows an image, which has to be the size of the window. The image
+        /// can be drawn on again straight away: what is shown is a copy.
+        present(image: IMAGE)
+
+        /// Waits for the next event and takes it.
+        next_event() -> Event
+
+        /// Takes the next event if there is one within `wait_ms`, and gives
+        /// null if there isn't.
+        ///
+        /// - wait_ms: how long to wait, in milliseconds. Zero doesn't wait
+        next_event(wait_ms: int) -> Event?
+    si
+
+    /// Opens a window.
+    ///
+    /// - title: what the window's title bar shows
+    /// - width, height: the size of its picture, in pixels
+    ///
+    /// The result is `IO.Error.UNSUPPORTED` where there is no display to
+    /// open it on.
+    open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        _open_window(title, width, height)
+
+    @IF.not.wasm()
+    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        _X11_WINDOW.open(title, width, height)
+
+    @IF.wasm()
+    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program doesn't have a display to open a window on"))
+
+    /// A window with no display behind it, for tests: it gives out a list of
+    /// events and keeps the pictures it is shown.
+    ///
+    /// Once the events run out, every later one is `Event.CLOSE`.
+    class SCRIPTED_WINDOW(width: int public, height: int public, events: Collections.Iterable[Event]): Window is
+        _waiting: Collections.QUEUE[Event]
+
+        /// A copy of each picture shown, in order.
+        frames: LIST[IMAGE]
+
+        init(..) is
+            _waiting = Collections.QUEUE[Event](events)
+            frames = LIST[IMAGE]()
+        si
+
+        present(image: IMAGE) is
+            frames.add(IMAGE.from_rgb(image.width, image.height, image.rgb()))
+        si
+
+        next_event() -> Event =>
+            if _waiting.count > 0 then _waiting.dequeue() else Event.CLOSE fi
+
+        next_event(wait_ms: int) -> Event? => next_event()
+
+        dispose() is si
+    si
+si

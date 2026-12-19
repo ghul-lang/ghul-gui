@@ -1,0 +1,192 @@
+namespace Gui is
+    use default
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    /// A window full of widgets. Add the widgets, then call `run`.
+    ///
+    /// Clicking a widget gives it the keyboard, and Tab moves the keyboard
+    /// to the next one.
+    class Form(window: Window) is
+        _window
+        _image: IMAGE
+        _widgets: LIST[Widget]
+        _focus: Widget?
+        _pressed: Widget?
+        _behind: IMAGE?
+        _is_open: bool
+
+        init(..) is
+            _image = IMAGE(window.width, window.height)
+            _widgets = LIST[Widget]()
+        si
+
+        _init_behind(behind: IMAGE) is
+            _behind = behind
+        si
+
+        /// Adds a widget, and gives it back so that you can keep it.
+        add[T: Widget](widget: T) -> T is
+            _widgets.add(widget)
+
+            return widget
+        si
+
+        /// Shows the form and calls the widgets as the user acts on them,
+        /// until the user closes the window or the program calls `close`.
+        run() is
+            _is_open = true
+
+            while _is_open do
+                draw()
+                _window.present(_image)
+                _handle(_window.next_event())
+            od
+        si
+
+        /// Makes `run` return. It doesn't close the window.
+        close() is
+            _is_open = false
+        si
+
+        /// Asks a question in a box over the form, and waits for an answer.
+        /// Closing the window, or pressing Escape, answers no.
+        confirm(question: string) -> bool is
+            draw()
+
+            let width = max(int(_image.text_width(Widget.LETTERS, question)) + 40, 220)
+            let height = 100
+            let left = (_window.width - width) / 2
+            let top = (_window.height - height) / 2
+            let answer mut = false
+
+            let form = Form(_window)
+
+            form._init_behind(_image)
+            form.add(_Panel(left, top, width, height))
+            form.add(Label(left + 20, top + 16, question))
+
+            form.add(Button(left + width / 2 - 90, top + 56, 80, "Yes", () is
+                answer = true
+                form.close()
+            si))
+
+            form.add(Button(left + width / 2 + 10, top + 56, 80, "No", () is form.close() si))
+            form.run()
+
+            return answer
+        si
+
+        /// The form's picture, as `run` shows it.
+        draw() -> IMAGE is
+            if let behind = _behind then
+                _image = IMAGE.from_rgb(behind.width, behind.height, behind.rgb())
+            else
+                _image.clear()
+            fi
+
+            for widget in _widgets do
+                widget.draw(_image)
+            od
+
+            return _image
+        si
+
+        _handle(event: Event) is
+            case event
+            when Event.CLOSE then
+                close()
+            when down: Event.POINTER_DOWN then
+                if down.button == 1 then
+                    _press(down.x, down.y)
+                fi
+            when up: Event.POINTER_UP then
+                if up.button == 1 then
+                    _release(up.x, up.y)
+                fi
+            when down: Event.KEY_DOWN then
+                _key(down.key)
+            else
+            esac
+        si
+
+        _press(x: int, y: int) is
+            for widget in _widgets do
+                if widget.enabled /\ widget.takes_focus /\ widget.contains(x, y) then
+                    _give_focus(widget)
+                    widget.pressed = true
+                    _pressed = widget
+                fi
+            od
+        si
+
+        _release(x: int, y: int) is
+            if let widget = _pressed then
+                _pressed = null
+                widget.pressed = false
+
+                if widget.enabled /\ widget.contains(x, y) then
+                    widget.click(x - widget.x, y - widget.y)
+                fi
+            fi
+        si
+
+        _key(key: IO.Key) is
+            if key.code == KeyCode.TAB then
+                _move_focus(if key.shift then -1 else 1 fi)
+            elif key.code == KeyCode.ESCAPE /\ _behind? then
+                close()
+            elif let widget = _focus then
+                if widget.enabled then
+                    widget.key(key)
+                fi
+            fi
+        si
+
+        _move_focus(step: int) is
+            let able = [w for w in _widgets if w.enabled /\ w.takes_focus]
+
+            if able.count == 0 then
+                return
+            fi
+
+            let at mut = if step > 0 then -1 else able.count fi
+
+            for i in 0..able.count do
+                if able[i].focused then
+                    at = i
+                fi
+            od
+
+            _give_focus(able[(at + step + able.count) % able.count])
+        si
+
+        _give_focus(to: Widget) is
+            for widget in _widgets do
+                widget.focused = widget == to
+            od
+
+            _focus = to
+        si
+    si
+
+    // The box behind a question.
+    class _Panel(x: int, y: int, width: int, height: int): Widget is
+        super(x, y, width, height)
+
+        takes_focus: bool => false
+
+        draw(image: IMAGE) is
+            image.color(255ub, 255ub, 255ub)
+            image.fill([
+                (double(x), double(y)),
+                (double(x + width), double(y)),
+                (double(x + width), double(y + height)),
+                (double(x), double(y + height))
+            ])
+
+            ink(image)
+            box(image, 0, 0, width, height, 2.0)
+        si
+    si
+si

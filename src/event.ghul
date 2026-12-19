@@ -1,0 +1,20 @@
+namespace Gui is
+    /// Something that happened to a window. Positions are in pixels, from
+    /// the top left corner of the window's picture.
+    union Event is
+        /// A key was pressed, or repeated while held.
+        KEY_DOWN(key: IO.Key)
+        /// A key was let go.
+        KEY_UP(key: IO.Key)
+        /// The pointer moved.
+        POINTER_MOVE(x: int, y: int)
+        /// A pointer button was pressed: 1 is the left button, 2 the middle
+        /// and 3 the right.
+        POINTER_DOWN(x: int, y: int, button: int)
+        /// A pointer button was let go.
+        POINTER_UP(x: int, y: int, button: int)
+        /// The user asked for the window to close. It stays open until the
+        /// program closes it.
+        CLOSE
+    si
+si

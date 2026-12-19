@@ -1,0 +1,277 @@
+namespace Gui is
+    use default
+    use Raster.Anchor
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    /// Something drawn in a window that the user can act on. Extend it to
+    /// make a widget of your own.
+    ///
+    /// - x, y: its top left corner, in pixels from the window's
+    /// - width, height: its size, in pixels
+    class Widget(x: int public, y: int public, width: int public, height: int public) abstract open is
+        /// Whether the user can act on it. A widget that isn't enabled is
+        /// drawn in gray.
+        enabled: bool public
+
+        /// Whether the keyboard acts on it. The form sets this.
+        focused: bool public
+
+        /// Whether a pointer button went down on it and is still down. The
+        /// form sets this.
+        pressed: bool public
+
+        /// Whether it can have the keyboard.
+        takes_focus: bool => true
+
+        init(..) is
+            enabled = true
+        si
+
+        /// Draws it.
+        draw(image: IMAGE)
+
+        /// The user clicked it, at a position measured from its corner.
+        click(x: int, y: int) is si
+
+        /// The user pressed a key while it had the keyboard.
+        key(key: IO.Key) is si
+
+        /// Whether a position in the window is inside it.
+        contains(x: int, y: int) -> bool =>
+            x >= self.x /\ x < self.x + width /\ y >= self.y /\ y < self.y + height
+
+        /// Sets the color that its lines and letters are drawn in.
+        ink(image: IMAGE) is
+            let shade = if enabled then 0ub else 160ub fi
+
+            image.color(shade, shade, shade)
+        si
+
+        /// Draws a rectangle, positioned from its corner.
+        box(image: IMAGE, left: int, top: int, width: int, height: int, stroke: double) is
+            let x0 = double(x + left)
+            let y0 = double(y + top)
+            let x1 = double(x + left + width - 1)
+            let y1 = double(y + top + height - 1)
+
+            image.stroke(stroke)
+            image.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+        si
+
+        /// Writes a line of text halfway down it, `left` pixels from its
+        /// corner.
+        write(image: IMAGE, left: int, letters: string, anchor: Anchor) is
+            image.text(
+                double(x + left),
+                double(y + height / 2) + LETTERS / 2.0,
+                LETTERS,
+                1.2,
+                letters,
+                anchor
+            )
+        si
+
+        /// The height of a capital letter in a widget, in pixels.
+        LETTERS: double static => 11.0
+    si
+
+    /// A line of text. You can assign `text`.
+    class Label(x: int, y: int, text: string public): Widget is
+        super(x, y, 0, 24)
+
+        takes_focus: bool => false
+
+        draw(image: IMAGE) is
+            ink(image)
+            write(image, 0, text, Anchor.LEFT)
+        si
+    si
+
+    /// A button. The user presses it with the pointer, or with Space or
+    /// Enter when it has the keyboard.
+    ///
+    /// - on_press: called each time
+    class Button(x: int, y: int, width: int, text: string public, on_press: () -> void): Widget is
+        _on_press
+
+        super(x, y, width, 28)
+
+        draw(image: IMAGE) is
+            ink(image)
+            box(image, 0, 0, width, height, if pressed \/ focused then 2.0 else 1.0 fi)
+            write(image, width / 2, text, Anchor.CENTER)
+        si
+
+        click(x: int, y: int) is
+            _on_press()
+        si
+
+        key(key: IO.Key) is
+            if key.code == KeyCode.ENTER \/ key.character == ' ' then
+                _on_press()
+            fi
+        si
+    si
+
+    /// A box the user can tick, with some text beside it. You can read and
+    /// assign `checked`.
+    ///
+    /// - on_change: called with the new value when the user changes it
+    class CheckBox(x: int, y: int, text: string public, on_change: (bool) -> void): Widget is
+        _on_change
+
+        checked: bool public
+
+        super(x, y, 24, 24)
+
+        init(..) is
+            width = 24 + int(IMAGE(1, 1).text_width(LETTERS, self.text))
+        si
+
+        /// A box that the program only reads.
+        init(x: int, y: int, text: string) is
+            init(x, y, text, (_: bool) is si)
+        si
+
+        draw(image: IMAGE) is
+            ink(image)
+            box(image, 0, 4, 16, 16, if focused then 2.0 else 1.0 fi)
+
+            if checked then
+                image.stroke(2.0)
+                image.line([
+                    (double(x + 3), double(y + 12)),
+                    (double(x + 7), double(y + 16)),
+                    (double(x + 12), double(y + 8))
+                ])
+            fi
+
+            write(image, 24, text, Anchor.LEFT)
+        si
+
+        click(x: int, y: int) is
+            _toggle()
+        si
+
+        key(key: IO.Key) is
+            if key.character == ' ' then
+                _toggle()
+            fi
+        si
+
+        _toggle() is
+            checked = !checked
+            _on_change(checked)
+        si
+    si
+
+    /// A line of text that the user can edit.
+    ///
+    /// - accepts: whether the user can change the text to this. An edit that
+    ///   it refuses does nothing
+    /// - on_change: called with the new text when the user changes it
+    class TextField(
+        x: int,
+        y: int,
+        width: int,
+        text: string,
+        accepts: (string) -> bool,
+        on_change: (string) -> void
+    ): Widget is
+        _text
+        _accepts
+        _on_change
+
+        // How many letters are before the caret.
+        _caret: int
+
+        super(x, y, width, 28)
+
+        init(..) is
+            _caret = _text.length
+        si
+
+        /// A field that accepts any text.
+        init(x: int, y: int, width: int, text: string, on_change: (string) -> void) is
+            init(x, y, width, text, (_: string) => true, on_change)
+        si
+
+        /// A field that accepts any text, and that the program only reads.
+        init(x: int, y: int, width: int, text: string) is
+            init(x, y, width, text, (_: string) is si)
+        si
+
+        /// What the field holds. Assigning it doesn't call `on_change`.
+        text: string => _text, = value is
+            _text = value
+            _caret = value.length
+        si
+
+        draw(image: IMAGE) is
+            ink(image)
+            box(image, 0, 0, width, height, if focused then 2.0 else 1.0 fi)
+
+            let room = double(width - 14)
+            let first mut = 0
+
+            while image.text_width(LETTERS, _text.substring(first, _caret - first)) > room do
+                first = first + 1
+            od
+
+            let last mut = _text.length
+
+            while image.text_width(LETTERS, _text.substring(first, last - first)) > room do
+                last = last - 1
+            od
+
+            write(image, 6, _text.substring(first, last - first), Anchor.LEFT)
+
+            if focused /\ enabled then
+                let at = double(x + 7) +
+                    image.text_width(LETTERS, _text.substring(first, _caret - first))
+
+                image.stroke(1.0)
+                image.line(at, double(y + 6), at, double(y + height - 7))
+            fi
+        si
+
+        click(x: int, y: int) is
+            _caret = _text.length
+        si
+
+        key(key: IO.Key) is
+            case key.code
+            when KeyCode.LEFT then
+                _caret = max(_caret - 1, 0)
+            when KeyCode.RIGHT then
+                _caret = min(_caret + 1, _text.length)
+            when KeyCode.HOME then
+                _caret = 0
+            when KeyCode.END then
+                _caret = _text.length
+            when KeyCode.BACKSPACE then
+                if _caret > 0 then
+                    _edit(_text.remove(_caret - 1, 1), _caret - 1)
+                fi
+            when KeyCode.DELETE then
+                if _caret < _text.length then
+                    _edit(_text.remove(_caret, 1), _caret)
+                fi
+            when KeyCode.CHARACTER then
+                if !key.control /\ !key.alt then
+                    _edit(_text.insert(_caret, "{key.character}"), _caret + 1)
+                fi
+            else
+            esac
+        si
+
+        _edit(changed: string, caret: int) is
+            if _accepts(changed) then
+                _text = changed
+                _caret = caret
+                _on_change(changed)
+            fi
+        si
+    si
+si
