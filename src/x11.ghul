@@ -1,0 +1,373 @@
+@@IF.not.wasm()
+
+namespace Gui is
+    use default
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    @layout("c")
+    struct _X_EVENT is
+        type: int public field
+        serial: uword public field
+        send_event: int public field
+        display: word public field
+        window: word public field
+        root: word public field
+        child: word public field
+        // For a message from the window manager, what it says.
+        time: word public field
+        x: int public field
+        y: int public field
+        root_x: int public field
+        root_y: int public field
+        state: uint public field
+        // The key, or the pointer button.
+        detail: uint public field
+        // Xlib writes 24 words whatever the event.
+        pad_11: word public field
+        pad_12: word public field
+        pad_13: word public field
+        pad_14: word public field
+        pad_15: word public field
+        pad_16: word public field
+        pad_17: word public field
+        pad_18: word public field
+        pad_19: word public field
+        pad_20: word public field
+        pad_21: word public field
+        pad_22: word public field
+        pad_23: word public field
+
+        init() is si
+    si
+
+    @layout("c")
+    struct _X_SIZE_HINTS is
+        flags: long public field
+        x: int public field
+        y: int public field
+        width: int public field
+        height: int public field
+        min_width: int public field
+        min_height: int public field
+        max_width: int public field
+        max_height: int public field
+        width_increment: int public field
+        height_increment: int public field
+        min_aspect_x: int public field
+        min_aspect_y: int public field
+        max_aspect_x: int public field
+        max_aspect_y: int public field
+        base_width: int public field
+        base_height: int public field
+        gravity: int public field
+
+        init() is si
+    si
+
+    @layout("c")
+    struct _POLL is
+        file: int public field
+        wanted: short public field
+        happened: short public field
+
+        init() is si
+    si
+
+    class _X is
+        @extern("libX11.so.6", "XOpenDisplay")
+        open_display(name: word) -> word static;
+        @extern("libX11.so.6", "XCloseDisplay")
+        close_display(display: word) -> int static;
+        @extern("libX11.so.6", "XConnectionNumber")
+        connection_number(display: word) -> int static;
+        @extern("libX11.so.6", "XDefaultScreen")
+        default_screen(display: word) -> int static;
+        @extern("libX11.so.6", "XRootWindow")
+        root_window(display: word, screen: int) -> word static;
+        @extern("libX11.so.6", "XDefaultDepth")
+        default_depth(display: word, screen: int) -> int static;
+        @extern("libX11.so.6", "XDefaultVisual")
+        default_visual(display: word, screen: int) -> word static;
+        @extern("libX11.so.6", "XDefaultGC")
+        default_gc(display: word, screen: int) -> word static;
+        @extern("libX11.so.6", "XCreateSimpleWindow")
+        create_window(display: word, parent: word, x: int, y: int, width: uint, height: uint, border_width: uint, border: uword, background: uword) -> word static;
+        @extern("libX11.so.6", "XDestroyWindow")
+        destroy_window(display: word, window: word) -> int static;
+        @extern("libX11.so.6", "XStoreName")
+        set_title(display: word, window: word, title: string) -> int static;
+        @extern("libX11.so.6", "XSetWMNormalHints")
+        set_size_hints(display: word, window: word, hints: _X_SIZE_HINTS ref) static;
+        @extern("libX11.so.6", "XSelectInput")
+        select_input(display: word, window: word, mask: long) -> int static;
+        @extern("libX11.so.6", "XInternAtom")
+        intern_atom(display: word, name: string, only_if_exists: int) -> word static;
+        @extern("libX11.so.6", "XSetWMProtocols")
+        set_protocols(display: word, window: word, atoms: word ref, count: int) -> int static;
+        @extern("libX11.so.6", "XMapWindow")
+        map_window(display: word, window: word) -> int static;
+        @extern("libX11.so.6", "XFlush")
+        flush(display: word) -> int static;
+        @extern("libX11.so.6", "XPending")
+        pending(display: word) -> int static;
+        @extern("libX11.so.6", "XNextEvent")
+        next_event(display: word, event: _X_EVENT ref) -> int static;
+        @extern("libX11.so.6", "XLookupString")
+        lookup_string(event: _X_EVENT ref, text: ARRAY[ubyte], size: int, symbol: uword ref, status: word) -> int static;
+        @extern("libX11.so.6", "XCreateImage")
+        create_image(display: word, visual: word, depth: uint, format: int, offset: int, data: word, width: uint, height: uint, pad: int, bytes_per_line: int) -> word static;
+        @extern("libX11.so.6", "XPutImage")
+        put_image(display: word, window: word, gc: word, image: word, from_x: int, from_y: int, x: int, y: int, width: uint, height: uint) -> int static;
+        // This frees the image's pixels too.
+        @extern("libX11.so.6", "XDestroyImage")
+        destroy_image(image: word) -> int static;
+
+        @extern("libc", "malloc")
+        allocate(size: uword) -> word static;
+        @extern("libc", "poll")
+        poll(files: _POLL ref, count: uword, wait_ms: int) -> int static;
+
+        init() is si
+    si
+
+    class _X11_WINDOW(_display: word, title: string, width: int public, height: int public): Window is
+        _KEY_DOWN: int static => 2
+        _KEY_UP: int static => 3
+        _BUTTON_DOWN: int static => 4
+        _BUTTON_UP: int static => 5
+        _MOTION: int static => 6
+        _EXPOSE: int static => 12
+        _MESSAGE: int static => 33
+
+        _screen: int
+        _window: word
+        _gc: word
+        _close_message: word
+        _pixels: word
+        _image: word
+        _open: bool
+
+        open(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] static is
+            if width <= 0 \/ height <= 0 then
+                throw Ghul.ArgumentException("a window can't be {width} by {height}")
+            fi
+
+            let display = _X.open_display(0w)
+
+            if display == 0w then
+                return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("there is no display to open a window on"))
+            fi
+
+            if _X.default_depth(display, _X.default_screen(display)) < 24 then
+                _X.close_display(display)
+
+                return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the display has fewer than 24 bits a pixel"))
+            fi
+
+            return Ghul.Result.OK(_X11_WINDOW(display, title, width, height))
+        si
+
+        init(..) is
+            _screen = _X.default_screen(_display)
+            _gc = _X.default_gc(_display, _screen)
+
+            _window = _X.create_window(
+                _display, _X.root_window(_display, _screen),
+                0, 0, uint(width), uint(height), 0u, 0uw, \0uw
+            )
+
+            let hints mut = _X_SIZE_HINTS()
+
+            // The minimum and maximum size are the two that are given.
+            hints.flags = 48L
+            hints.min_width = width
+            hints.max_width = width
+            hints.min_height = height
+            hints.max_height = height
+
+            _X.set_size_hints(_display, _window, hints ref)
+            _X.set_title(_display, _window, title)
+
+            // Keys, buttons, pointer motion and exposure.
+            _X.select_input(_display, _window, 1L | 2L | 4L | 8L | 64L | 32768L)
+
+            let close_message mut = _X.intern_atom(_display, "WM_DELETE_WINDOW", 0)
+
+            _X.set_protocols(_display, _window, close_message ref, 1)
+            _close_message = close_message
+
+            _pixels = _X.allocate(uword(width * height * 4))
+            _image = _X.create_image(
+                _display, _X.default_visual(_display, _screen),
+                uint(_X.default_depth(_display, _screen)),
+                2, 0, _pixels, uint(width), uint(height), 32, 0
+            )
+
+            _fill_white()
+
+            _X.map_window(_display, _window)
+            _X.flush(_display)
+            _open = true
+        si
+
+        @suppress("unsafe-pointer")
+        _fill_white() is
+            let to = cast uint ptr(_pixels)
+
+            for i in 0..width * height do
+                (to + word(i))! = 0x00FFFFFFu
+            od
+        si
+
+        @suppress("unsafe-pointer")
+        present(image: IMAGE) is
+            if image.width != width \/ image.height != height then
+                throw Ghul.ArgumentException(
+                    "the window is {width} by {height}, and the image is {image.width} by {image.height}"
+                )
+            fi
+
+            let from = image.pixels
+            let to = cast uint ptr(_pixels)
+
+            for i in 0..width * height do
+                let at = i * 3
+
+                (to + word(i))! =
+                    (uint(from[at]) << 16) | (uint(from[at + 1]) << 8) | uint(from[at + 2])
+            od
+
+            _show()
+        si
+
+        _show() is
+            _X.put_image(_display, _window, _gc, _image, 0, 0, 0, 0, uint(width), uint(height))
+            _X.flush(_display)
+        si
+
+        next_event() -> Event is
+            do
+                if let event = next_event(60_000) then
+                    return event
+                fi
+            od
+        si
+
+        next_event(wait_ms: int) -> Event? is
+            let until = Time.Stopwatch.start_new()
+
+            do
+                while _X.pending(_display) > 0 do
+                    let event mut = _X_EVENT()
+
+                    _X.next_event(_display, event ref)
+
+                    if let known = _known(event) then
+                        return known
+                    fi
+                od
+
+                let left = wait_ms - int(until.elapsed_milliseconds)
+
+                if left <= 0 then
+                    return null
+                fi
+
+                let file mut = _POLL()
+
+                file.file = _X.connection_number(_display)
+                file.wanted = 1s
+
+                _X.poll(file ref, 1uw, left)
+            od
+        si
+
+        _known(event: _X_EVENT) -> Event? is
+            if event.type == _EXPOSE then
+                _show()
+
+                return null
+            fi
+
+            let button = int(event.detail)
+
+            return
+                case event.type
+                when _KEY_DOWN then if let key = _key(event) then Event.KEY_DOWN(key) else null fi
+                when _KEY_UP then if let key = _key(event) then Event.KEY_UP(key) else null fi
+                when _BUTTON_DOWN then Event.POINTER_DOWN(event.x, event.y, button)
+                when _BUTTON_UP then Event.POINTER_UP(event.x, event.y, button)
+                when _MOTION then Event.POINTER_MOVE(event.x, event.y)
+                when _MESSAGE then if event.time == _close_message then Event.CLOSE else null fi
+                else null
+                esac
+        si
+
+        _key(event: _X_EVENT) -> IO.Key? is
+            let shift = (event.state & 1u) != 0u
+            let control = (event.state & 4u) != 0u
+            let alt = (event.state & 8u) != 0u
+
+            let pressed mut = event
+
+            // Without Control, so that Control and C gives the letter.
+            pressed.state = event.state & \4u
+
+            let text = repeat(0ub, 8) |> ARRAY()
+            let symbol mut = 0uw
+            let count = _X.lookup_string(pressed ref, text, 8, symbol ref, 0w)
+
+            let code = _code(int(symbol))
+
+            if code != KeyCode.CHARACTER then
+                return IO.Key(code, '\u0000', shift, control, alt)
+            elif count == 1 /\ text[0] >= 32ub then
+                return IO.Key(code, char(text[0]), false, control, alt)
+            fi
+
+            return null
+        si
+
+        _code(symbol: int) -> KeyCode static =>
+            case symbol
+            when 0xFF0D, 0xFF8D then KeyCode.ENTER
+            when 0xFF1B then KeyCode.ESCAPE
+            when 0xFF08 then KeyCode.BACKSPACE
+            when 0xFF09, 0xFE20 then KeyCode.TAB
+            when 0xFF63 then KeyCode.INSERT
+            when 0xFFFF then KeyCode.DELETE
+            when 0xFF52 then KeyCode.UP
+            when 0xFF54 then KeyCode.DOWN
+            when 0xFF51 then KeyCode.LEFT
+            when 0xFF53 then KeyCode.RIGHT
+            when 0xFF50 then KeyCode.HOME
+            when 0xFF57 then KeyCode.END
+            when 0xFF55 then KeyCode.PAGE_UP
+            when 0xFF56 then KeyCode.PAGE_DOWN
+            when 0xFFBE then KeyCode.F1
+            when 0xFFBF then KeyCode.F2
+            when 0xFFC0 then KeyCode.F3
+            when 0xFFC1 then KeyCode.F4
+            when 0xFFC2 then KeyCode.F5
+            when 0xFFC3 then KeyCode.F6
+            when 0xFFC4 then KeyCode.F7
+            when 0xFFC5 then KeyCode.F8
+            when 0xFFC6 then KeyCode.F9
+            when 0xFFC7 then KeyCode.F10
+            when 0xFFC8 then KeyCode.F11
+            when 0xFFC9 then KeyCode.F12
+            else KeyCode.CHARACTER
+            esac
+
+        dispose() is
+            if _open then
+                _open = false
+
+                _X.destroy_image(_image)
+                _X.destroy_window(_display, _window)
+                _X.close_display(_display)
+            fi
+        si
+    si
+si
