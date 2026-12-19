@@ -1,0 +1,23 @@
+use default
+use Gui
+
+is_unsupported[T](opened: Ghul.Result[T, IO.Error]) -> bool =>
+    case opened
+    when failed: Ghul.Result.ERROR[T, IO.Error] then
+        if let unsupported: IO.Error.UNSUPPORTED = failed.error then true else false fi
+    else false
+    esac
+
+// On a machine that has a display these would open windows on it, so they
+// don't check anything there.
+has_display() -> bool => Ghul.ENVIRONMENT.instance["DISPLAY"]?
+
+@test()
+open_window_returns_unsupported_without_a_display() is
+    assert has_display() \/ is_unsupported(open_window("Test", 10, 10))
+si
+
+@test()
+open_gl_window_returns_unsupported_without_a_display() is
+    assert has_display() \/ is_unsupported(open_gl_window("Test", 10, 10))
+si
