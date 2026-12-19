@@ -118,3 +118,38 @@ each_frame_shows_the_widgets_as_they_were() is
     assert window.frames[1].pixel(17, 26).red == 255ub
     assert window.frames[2].pixel(17, 26).red < 64ub
 si
+
+@test()
+a_program_can_assign_what_a_field_holds() is
+    let changes mut = 0
+    let form = Form(SCRIPTED_WINDOW(200, 100, click(20, 20) ++ [letter('3')]))
+
+    let entry = form.add(
+        TextField(10, 10, 150, "", (_: string) is changes = changes + 1 si)
+    )
+
+    entry.text = "12"
+    form.run()
+
+    assert entry.text =~ "123" else "the text is {entry.text}"
+    assert changes == 1 else "{changes} changes"
+si
+
+@test()
+a_field_says_when_an_edit_is_finished() is
+    let finished = LIST[string]()
+
+    let form = Form(SCRIPTED_WINDOW(200, 100,
+        click(20, 20) ++ [letter('1'), letter('2'), key(IO.KeyCode.ENTER)] ++
+            [key(IO.KeyCode.ENTER), letter('3'), key(IO.KeyCode.TAB)]
+    ))
+
+    let entry = form.add(TextField(10, 10, 150, ""))
+
+    entry.on_finish = () is finished.add(entry.text) si
+    form.add(Button(10, 50, 80, "Next", () is si))
+    form.run()
+
+    assert string.join(" ", finished) =~ "12 123"
+        else "finished: {finished}"
+si

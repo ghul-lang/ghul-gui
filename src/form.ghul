@@ -162,6 +162,10 @@ namespace Gui is
         si
 
         _give_focus(to: Widget) is
+            if let from = _focus /\ from != to then
+                from.leave()
+            fi
+
             for widget in _widgets do
                 widget.focused = widget == to
             od

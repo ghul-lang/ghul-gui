@@ -82,9 +82,12 @@ window or the program calls `close()`.
 | `TextField(x, y, width, text, accepts, on_change)` | a line of text the user can edit, with its value in `text` |
 
 `accepts` returns false for text that the field should refuse. You can leave out
-`accepts`, and you can leave out `on_change` if you leave out `accepts` too. To
-stop the user acting on a widget, set `enabled` to false. Tab moves the keyboard
-from one widget to the next.
+`accepts`, and you can leave out `on_change` if you leave out `accepts` too.
+
+To run some code when the user finishes an edit, by pressing Enter or moving to
+another widget, assign the field's `on_finish`. To stop the user acting on a
+widget, set `enabled` to false. Tab moves the keyboard from one widget to the
+next.
 
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
