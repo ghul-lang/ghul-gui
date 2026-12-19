@@ -37,6 +37,9 @@ namespace Gui is
         /// The user pressed a key while it had the keyboard.
         key(key: IO.Key) is si
 
+        /// The keyboard moved from it to another widget.
+        leave() is si
+
         /// Whether a position in the window is inside it.
         contains(x: int, y: int) -> bool =>
             x >= self.x /\ x < self.x + width /\ y >= self.y /\ y < self.y + height
@@ -186,10 +189,17 @@ namespace Gui is
         // How many letters are before the caret.
         _caret: int
 
+        _is_edited: bool
+
+        /// Called when the user finishes an edit: presses Enter, or moves
+        /// the keyboard to another widget.
+        on_finish: () -> void public
+
         super(x, y, width, 28)
 
         init(..) is
             _caret = _text.length
+            on_finish = () is si
         si
 
         /// A field that accepts any text.
@@ -203,7 +213,7 @@ namespace Gui is
         si
 
         /// What the field holds. Assigning it doesn't call `on_change`.
-        text: string => _text, = value is
+        text: string public => _text, = value is
             _text = value
             _caret = value.length
         si
@@ -246,6 +256,8 @@ namespace Gui is
                 _caret = max(_caret - 1, 0)
             when KeyCode.RIGHT then
                 _caret = min(_caret + 1, _text.length)
+            when KeyCode.ENTER then
+                leave()
             when KeyCode.HOME then
                 _caret = 0
             when KeyCode.END then
@@ -266,8 +278,16 @@ namespace Gui is
             esac
         si
 
+        leave() is
+            if _is_edited then
+                _is_edited = false
+                on_finish()
+            fi
+        si
+
         _edit(changed: string, caret: int) is
             if _accepts(changed) then
+                _is_edited = true
                 _text = changed
                 _caret = caret
                 _on_change(changed)
