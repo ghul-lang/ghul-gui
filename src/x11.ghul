@@ -134,7 +134,7 @@ namespace Gui is
     si
 
     // An open display with one window on it, and the events of that window.
-    class _X11_BASE abstract is
+    class _X11_BASE abstract open is
         _KEY_DOWN: int static => 2
         _KEY_UP: int static => 3
         _BUTTON_DOWN: int static => 4

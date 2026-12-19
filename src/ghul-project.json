@@ -1,0 +1,34 @@
+{
+    "name": "ghul-gui",
+    "kind": "library",
+    "targets": [
+        "llvm",
+        "wasm"
+    ],
+    "sources": [
+        "**/*.ghul"
+    ],
+    "dependencies": {
+        "ghul-runtime": {
+            "version": ">=63.11.0"
+        },
+        "ghul-raster": {
+            "git": "https://github.com/ghul-lang/ghul-raster",
+            "version": ">=1.2.0"
+        }
+    },
+    "llvm": {
+        "native": {
+            "x11": {
+                "soname": "libX11.so.6",
+                "libraries": [
+                    "X11"
+                ],
+                "install": {
+                    "debian": "libx11-6",
+                    "alpine": "libx11"
+                }
+            }
+        }
+    }
+}

@@ -20,7 +20,7 @@ compiles for wasm, where `open_window` and `open_gl_window` return
 ## What to watch for here
 
 - **Nothing X11-specific in a public name, signature or doc comment.** X11 is
-  one backend, kept in `src/x11.ghul` and `src/x11-gl.ghul`. A program is written
+  one backend, kept in `src/x11.ghul` and `gl/src/x11-gl.ghul`. A program is written
   against `Window`, `GLWindow`, `Event` and the widgets.
 - **`GL` is OpenGL ES 2.0 and no more,** so that it can be provided by WebGL
   too. Nothing from desktop OpenGL or a later ES version.
