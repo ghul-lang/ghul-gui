@@ -153,7 +153,7 @@ namespace Gui is
                 throw Ghul.ArgumentException("a window can't be {width} by {height}")
             fi
 
-            let display = _open_display()
+            let display = _X.open_display(0w)
 
             if display == 0w then
                 return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("there is no display to open a window on"))
@@ -166,20 +166,6 @@ namespace Gui is
             fi
 
             return Ghul.Result.OK(_X11_WINDOW(display, title, width, height))
-        si
-
-        @IF.not.dotnet()
-        _open_display() -> word static => _X.open_display(0w)
-
-        // A .NET program finds out that the machine doesn't have Xlib when it
-        // first calls it.
-        @IF.dotnet()
-        _open_display() -> word static is
-            try
-                return _X.open_display(0w)
-            catch e: System.DllNotFoundException
-                return 0w
-            yrt
         si
 
         init(..) is
