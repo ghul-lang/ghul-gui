@@ -89,6 +89,8 @@ namespace Gui is
         default_depth(display: word, screen: int) -> int static;
         @extern("libX11.so.6", "XDefaultVisual")
         default_visual(display: word, screen: int) -> word static;
+        @extern("libX11.so.6", "XVisualIDFromVisual")
+        visual_id(visual: word) -> word static;
         @extern("libX11.so.6", "XDefaultGC")
         default_gc(display: word, screen: int) -> word static;
         @extern("libX11.so.6", "XCreateSimpleWindow")
@@ -123,15 +125,16 @@ namespace Gui is
         @extern("libX11.so.6", "XDestroyImage")
         destroy_image(image: word) -> int static;
 
-        @extern("libc", "malloc")
-        allocate(size: uword) -> word static;
+        @extern("libc", "calloc")
+        allocate(count: uword, size: uword) -> word static;
         @extern("libc", "poll")
         poll(files: _POLL ref, count: uword, wait_ms: int) -> int static;
 
         init() is si
     si
 
-    class _X11_WINDOW(_display: word, title: string, width: int public, height: int public): Window is
+    // An open display with one window on it, and the events of that window.
+    class _X11_BASE abstract is
         _KEY_DOWN: int static => 2
         _KEY_UP: int static => 3
         _BUTTON_DOWN: int static => 4
@@ -140,15 +143,16 @@ namespace Gui is
         _EXPOSE: int static => 12
         _MESSAGE: int static => 33
 
-        _screen: int
-        _window: word
-        _gc: word
+        display: word protected
+        screen: int protected
+        window: word protected
         _close_message: word
-        _pixels: word
-        _image: word
         _open: bool
 
-        open(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] static is
+        width: int
+        height: int
+
+        connect(width: int, height: int) -> Ghul.Result[word, IO.Error] static is
             if width <= 0 \/ height <= 0 then
                 throw Ghul.ArgumentException("a window can't be {width} by {height}")
             fi
@@ -165,15 +169,17 @@ namespace Gui is
                 return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the display has fewer than 24 bits a pixel"))
             fi
 
-            return Ghul.Result.OK(_X11_WINDOW(display, title, width, height))
+            return Ghul.Result.OK(display)
         si
 
-        init(..) is
-            _screen = _X.default_screen(_display)
-            _gc = _X.default_gc(_display, _screen)
+        init(display: word, title: string, width: int, height: int) is
+            self.display = display
+            screen = _X.default_screen(display)
+            self.width = width
+            self.height = height
 
-            _window = _X.create_window(
-                _display, _X.root_window(_display, _screen),
+            window = _X.create_window(
+                display, _X.root_window(display, screen),
                 0, 0, uint(width), uint(height), 0u, 0uw, \0uw
             )
 
@@ -186,65 +192,27 @@ namespace Gui is
             hints.min_height = height
             hints.max_height = height
 
-            _X.set_size_hints(_display, _window, hints ref)
-            _X.set_title(_display, _window, title)
+            _X.set_size_hints(display, window, hints ref)
+            _X.set_title(display, window, title)
 
             // Keys, buttons, pointer motion and exposure.
-            _X.select_input(_display, _window, 1L | 2L | 4L | 8L | 64L | 32768L)
+            _X.select_input(display, window, 1L | 2L | 4L | 8L | 64L | 32768L)
 
-            let close_message mut = _X.intern_atom(_display, "WM_DELETE_WINDOW", 0)
+            let close_message mut = _X.intern_atom(display, "WM_DELETE_WINDOW", 0)
 
-            _X.set_protocols(_display, _window, close_message ref, 1)
+            _X.set_protocols(display, window, close_message ref, 1)
             _close_message = close_message
 
-            _pixels = _X.allocate(uword(width * height * 4))
-            _image = _X.create_image(
-                _display, _X.default_visual(_display, _screen),
-                uint(_X.default_depth(_display, _screen)),
-                2, 0, _pixels, uint(width), uint(height), 32, 0
-            )
-
-            _fill_white()
-
-            _X.map_window(_display, _window)
-            _X.flush(_display)
             _open = true
         si
 
-        @suppress("unsafe-pointer")
-        _fill_white() is
-            let to = cast uint ptr(_pixels)
-
-            for i in 0..width * height do
-                (to + word(i))! = 0x00FFFFFFu
-            od
+        map() is
+            _X.map_window(display, window)
+            _X.flush(display)
         si
 
-        @suppress("unsafe-pointer")
-        present(image: IMAGE) is
-            if image.width != width \/ image.height != height then
-                throw Ghul.ArgumentException(
-                    "the window is {width} by {height}, and the image is {image.width} by {image.height}"
-                )
-            fi
-
-            let from = image.pixels
-            let to = cast uint ptr(_pixels)
-
-            for i in 0..width * height do
-                let at = i * 3
-
-                (to + word(i))! =
-                    (uint(from[at]) << 16) | (uint(from[at + 1]) << 8) | uint(from[at + 2])
-            od
-
-            _show()
-        si
-
-        _show() is
-            _X.put_image(_display, _window, _gc, _image, 0, 0, 0, 0, uint(width), uint(height))
-            _X.flush(_display)
-        si
+        // Part of the window has to be drawn again.
+        exposed()
 
         next_event() -> Event is
             do
@@ -258,10 +226,10 @@ namespace Gui is
             let until = Time.Stopwatch.start_new()
 
             do
-                while _X.pending(_display) > 0 do
+                while _X.pending(display) > 0 do
                     let event mut = _X_EVENT()
 
-                    _X.next_event(_display, event ref)
+                    _X.next_event(display, event ref)
 
                     if let known = _known(event) then
                         return known
@@ -276,7 +244,7 @@ namespace Gui is
 
                 let file mut = _POLL()
 
-                file.file = _X.connection_number(_display)
+                file.file = _X.connection_number(display)
                 file.wanted = 1s
 
                 _X.poll(file ref, 1uw, left)
@@ -285,7 +253,7 @@ namespace Gui is
 
         _known(event: _X_EVENT) -> Event? is
             if event.type == _EXPOSE then
-                _show()
+                exposed()
 
                 return null
             fi
@@ -360,14 +328,88 @@ namespace Gui is
             else KeyCode.CHARACTER
             esac
 
+        // Frees what was made to draw on the window, which is still open.
+        release()
+
         dispose() is
             if _open then
                 _open = false
 
-                _X.destroy_image(_image)
-                _X.destroy_window(_display, _window)
-                _X.close_display(_display)
+                release()
+                _X.destroy_window(display, window)
+                _X.close_display(display)
             fi
+        si
+    si
+
+    class _X11_WINDOW: _X11_BASE, Window is
+        _gc: word
+        _pixels: word
+        _image: word
+
+        open(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] static =>
+            _X11_BASE.connect(width, height) &|> _opened(title, width, height)
+
+        _opened(display: word, title: string, width: int, height: int) -> Window static =>
+            _X11_WINDOW(display, title, width, height)
+
+        init(display: word, title: string, width: int, height: int) is
+            super.init(display, title, width, height)
+
+            _gc = _X.default_gc(display, screen)
+            _pixels = _X.allocate(uword(width * height), 4uw)
+            _image = _X.create_image(
+                display, _X.default_visual(display, screen),
+                uint(_X.default_depth(display, screen)),
+                2, 0, _pixels, uint(width), uint(height), 32, 0
+            )
+
+            _fill_white()
+
+            map()
+        si
+
+        @suppress("unsafe-pointer")
+        _fill_white() is
+            let to = cast uint ptr(_pixels)
+
+            for i in 0..width * height do
+                (to + word(i))! = 0x00FFFFFFu
+            od
+        si
+
+        @suppress("unsafe-pointer")
+        present(image: IMAGE) is
+            if image.width != width \/ image.height != height then
+                throw Ghul.ArgumentException(
+                    "the window is {width} by {height}, and the image is {image.width} by {image.height}"
+                )
+            fi
+
+            let from = image.pixels
+            let to = cast uint ptr(_pixels)
+
+            for i in 0..width * height do
+                let at = i * 3
+
+                (to + word(i))! =
+                    (uint(from[at]) << 16) | (uint(from[at + 1]) << 8) | uint(from[at + 2])
+            od
+
+            _show()
+        si
+
+        _show() is
+            _X.put_image(display, window, _gc, _image, 0, 0, 0, 0, uint(width), uint(height))
+            _X.flush(display)
+        si
+
+        exposed() is
+            _show()
+        si
+
+        release() is
+            _X.destroy_image(_image)
         si
     si
 si

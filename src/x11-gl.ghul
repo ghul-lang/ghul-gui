@@ -1,0 +1,85 @@
+@@IF.not.wasm()
+
+namespace Gui is
+    use default
+
+    class _X11_GL_WINDOW: _X11_BASE, GLWindow is
+        _egl: word
+        _surface: word
+
+        gl: GL
+
+        open(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] static is
+            let display = _X11_BASE.connect(width, height)!
+            let egl = _EGL.get_display(display)
+            let major mut = 0
+            let minor mut = 0
+
+            if egl != 0w /\ _EGL.initialize(egl, major ref, minor ref) != 0 then
+                if let config = _config(display, egl) then
+                    return Ghul.Result.OK(_X11_GL_WINDOW(display, egl, config, title, width, height))
+                fi
+
+                _EGL.terminate(egl)
+            fi
+
+            _X.close_display(display)
+
+            return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the display can't draw with OpenGL ES"))
+        si
+
+        // The way of drawing that suits the pixels of the display's windows.
+        _config(display: word, egl: word) -> word? static is
+            let visual = int(_X.visual_id(_X.default_visual(display, _X.default_screen(display))))
+
+            // Eight bits of each color, 24 of depth, for a window, with ES 2.
+            let wanted = [0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 24, 0x3033, 4, 0x3040, 4, 0x3038] |> ARRAY()
+            let configs = repeat(0w, 256) |> ARRAY()
+            let count mut = 0
+
+            let pinner = use Ghul.Interop.PINNER()
+
+            _EGL.choose_config(egl, pinner.pin(wanted), pinner.pin(configs), configs.count, count ref)
+
+            return configs |> take(count) |> find(config => _visual(egl, config) == visual)
+        si
+
+        _visual(egl: word, config: word) -> int static is
+            let visual mut = 0
+
+            _EGL.config_attribute(egl, config, 0x302E, visual ref)
+
+            return visual
+        si
+
+        init(display: word, egl: word, config: word, title: string, width: int, height: int) is
+            super.init(display, title, width, height)
+
+            _egl = egl
+
+            // OpenGL ES, and version 2 of it.
+            _EGL.bind_api(0x30A0)
+
+            let version = [0x3098, 2, 0x3038] |> ARRAY()
+            let pinner = use Ghul.Interop.PINNER()
+
+            _surface = _EGL.create_surface(egl, config, window, 0w)
+
+            _EGL.make_current(egl, _surface, _surface, _EGL.create_context(egl, config, 0w, pinner.pin(version)))
+
+            gl = _ES_GL()
+            map()
+        si
+
+        show() is
+            _EGL.swap_buffers(_egl, _surface)
+        si
+
+        exposed() is si
+
+        release() is
+            _EGL.make_current(_egl, 0w, 0w, 0w)
+            _EGL.terminate(_egl)
+        si
+    si
+si

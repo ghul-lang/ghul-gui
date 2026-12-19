@@ -69,6 +69,43 @@ An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
 `POINTER_UP` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
 
+## drawing with OpenGL
+
+`open_gl_window(title, width, height)` opens a window that you draw on with
+OpenGL ES 2.0, and returns a `Result[GLWindow, IO.Error]`. The program needs
+`libEGL.so.1` and `libGLESv2.so.2` as well, which come with the graphics driver
+on most Linux desktops. A program that doesn't call `open_gl_window` doesn't
+need them.
+
+The drawing calls are in the window's `gl`:
+
+```ghul
+let window = use open_gl_window("Triangle", 400, 400)!
+let gl = window.gl
+let program = gl.create_program(VERTEX, FRAGMENT)
+let corners = gl.create_buffer([0.0, 0.8, -0.7, -0.4, 0.7, -0.4])
+
+gl.use_program(program)
+gl.vertex_attribute(gl.attribute_location(program, "position"), corners, 2, 2, 0)
+
+do
+    gl.clear()
+    gl.draw(DrawMode.TRIANGLES, 0, 3)
+    window.show()
+
+    if window.next_event(15) =~ Event.CLOSE then
+        break
+    fi
+od
+```
+
+`VERTEX` and `FRAGMENT` are the source of the two shaders.
+`create_program` throws an exception with the driver's messages if they don't
+compile. `show()` shows what you have drawn. A `GLWindow` returns the same
+events as a `Window`, but you can't put widgets on it.
+
+[examples/triangle](examples/triangle) is the whole program.
+
 ## widgets
 
 Add widgets to a `Form`, then call `run()`. It returns when the user closes the
@@ -86,8 +123,8 @@ window or the program calls `close()`.
 
 To run some code when the user finishes an edit, by pressing Enter or moving to
 another widget, assign the field's `on_finish`. To stop the user acting on a
-widget, set `enabled` to false. Tab moves the keyboard from one widget to the
-next.
+widget, set `enabled` to false. Tab moves the keyboard focus from one widget
+to the next.
 
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
@@ -101,10 +138,10 @@ display. It returns the events you give it, then `CLOSE`, and keeps each picture
 your program shows it in `frames`. Write your program as a function that takes a `Window`,
 and a test can call it with one of these.
 
-It also compiles for wasm. On wasm, `open_window` always returns
-`IO.Error.UNSUPPORTED`.
+It also compiles for wasm. On wasm, `open_window` and `open_gl_window`
+always return `IO.Error.UNSUPPORTED`.
 
 ## tests
 
-Run `ghul test` in `tests`. `scripts/display-test.sh` uses the example on a
-virtual display, and needs `Xvfb` and `xdotool`.
+Run `ghul test` in `tests`. `scripts/display-test.sh` uses the examples on a
+virtual display, and needs `Xvfb`, `xdotool` and ImageMagick.

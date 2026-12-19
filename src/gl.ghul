@@ -1,0 +1,152 @@
+namespace Gui is
+    /// How `GL.draw` joins up the points it is given.
+    enum DrawMode is
+        POINTS = 0,
+        LINES = 1,
+        LINE_LOOP = 2,
+        LINE_STRIP = 3,
+        TRIANGLES = 4,
+        TRIANGLE_STRIP = 5,
+        TRIANGLE_FAN = 6
+    si
+
+    /// Something that `GL.enable` turns on. They all start off.
+    enum Feature is
+        /// Doesn't draw a triangle whose corners go clockwise as they are seen.
+        CULL_FACE = 0x0B44,
+        /// Hides what is behind something already drawn.
+        DEPTH_TEST = 0x0B71
+    si
+
+    /// The drawing calls of a `GLWindow`: the part of OpenGL ES 2.0 that draws
+    /// shapes with shaders.
+    ///
+    /// Programs, buffers and locations are the numbers that OpenGL gives them.
+    trait GL is
+        /// The version of OpenGL ES, as the graphics driver describes it.
+        version: string
+
+        /// The version of the shading language, as the graphics driver
+        /// describes it.
+        shading_language_version: string
+
+        /// Compiles a pair of shaders and links them into a program.
+        ///
+        /// - vertex, fragment: the source of each shader, in the OpenGL ES
+        ///   shading language
+        ///
+        /// Throws a `Ghul.ArgumentException` with the driver's messages if
+        /// either doesn't compile, or they don't link.
+        create_program(vertex: string, fragment: string) -> int
+
+        /// Draws with a program from now on, and sets the uniforms of that
+        /// program.
+        use_program(program: int)
+
+        /// Copies some numbers to the graphics card.
+        ///
+        /// - values: the numbers, which are rounded to single precision
+        create_buffer(values: double[]) -> int
+
+        /// Where a program keeps an attribute, or -1 if it doesn't use one of
+        /// that name.
+        attribute_location(program: int, name: string) -> int
+
+        /// Where a program keeps a uniform, or -1 if it doesn't use one of
+        /// that name.
+        uniform_location(program: int, name: string) -> int
+
+        /// Reads an attribute from a buffer, for each point that is drawn.
+        ///
+        /// - location: where the program keeps the attribute
+        /// - buffer: the buffer to read
+        /// - size: how many numbers make one value, from 1 to 4
+        /// - stride: how many numbers there are from the start of one value to
+        ///   the start of the next
+        /// - offset: how many numbers come before the first value
+        vertex_attribute(location: int, buffer: int, size: int, stride: int, offset: int)
+
+        /// Sets a uniform of the program in use that is one number.
+        uniform(location: int, x: double)
+
+        /// Sets a uniform of the program in use that is a `vec2`.
+        uniform(location: int, x: double, y: double)
+
+        /// Sets a uniform of the program in use that is a `vec3`.
+        uniform(location: int, x: double, y: double, z: double)
+
+        /// Sets a uniform of the program in use that is a `vec4`.
+        uniform(location: int, x: double, y: double, z: double, w: double)
+
+        /// Sets a uniform of the program in use that is a `mat4`.
+        ///
+        /// - matrix: four rows of four numbers. It multiplies a column vector on
+        ///   its right, as `matrix * vector` does in a shader
+        uniform_matrix(location: int, matrix: double[,])
+
+        /// Turns a feature on.
+        enable(feature: Feature)
+
+        /// Turns a feature off.
+        disable(feature: Feature)
+
+        /// The color that `clear` fills the window with. Each part is from 0 to
+        /// 1.
+        clear_color(red: double, green: double, blue: double)
+
+        /// Fills the window with the clear color, and forgets how far away
+        /// everything already drawn is.
+        clear()
+
+        /// Draws some points with the program in use.
+        ///
+        /// - mode: how the points are joined up
+        /// - first: the first point to draw
+        /// - count: how many points to draw
+        draw(mode: DrawMode, first: int, count: int)
+    si
+
+    /// A window that is drawn on with OpenGL ES 2.0.
+    trait GLWindow: Ghul.Disposable is
+        /// The size of the window's picture, in pixels.
+        width: int
+        height: int
+
+        /// The calls that draw on the window.
+        gl: GL
+
+        /// Shows what has been drawn since the last time. The next picture
+        /// starts from nothing, so clear it before drawing on it.
+        ///
+        /// The window doesn't keep its picture while another one covers it, so
+        /// draw it again every so often even if nothing in it moves.
+        show()
+
+        /// Waits for the next event and takes it.
+        next_event() -> Event
+
+        /// Takes the next event if there is one within `wait_ms`, and gives
+        /// null if there isn't.
+        ///
+        /// - wait_ms: how long to wait, in milliseconds. Zero doesn't wait
+        next_event(wait_ms: int) -> Event?
+    si
+
+    /// Opens a window that is drawn on with OpenGL ES 2.0.
+    ///
+    /// - title: what the window's title bar shows
+    /// - width, height: the size of its picture, in pixels
+    ///
+    /// The result is `IO.Error.UNSUPPORTED` where there is no display to
+    /// open it on, or the display can't draw with OpenGL ES.
+    open_gl_window(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] =>
+        _open_gl_window(title, width, height)
+
+    @IF.not.wasm()
+    _open_gl_window(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] =>
+        _X11_GL_WINDOW.open(title, width, height)
+
+    @IF.wasm()
+    _open_gl_window(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] =>
+        Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program doesn't have a display to open a window on"))
+si

@@ -1,0 +1,58 @@
+// Draws a smooth shaded triangle that turns, with OpenGL ES 2.0, until the
+// window is closed or Escape is pressed.
+use default
+use Gui
+
+VERTEX: string =>
+    "attribute vec2 position;"
+    "attribute vec3 color;"
+    "uniform float angle;"
+    "varying vec3 shade;"
+    "void main() {{"
+    "    float c = cos(angle);"
+    "    float s = sin(angle);"
+    "    gl_Position = vec4(mat2(c, s, -s, c) * position, 0.0, 1.0);"
+    "    shade = color;"
+    "}}"
+
+FRAGMENT: string =>
+    "precision mediump float;"
+    "varying vec3 shade;"
+    "void main() {{"
+    "    gl_FragColor = vec4(shade, 1.0);"
+    "}}"
+
+// The position of each corner, then its color.
+CORNERS: double[] => [
+    0.0, 0.8, 1.0, 0.0, 0.0,
+    -0.7, -0.4, 0.0, 1.0, 0.0,
+    0.7, -0.4, 0.0, 0.0, 1.0
+]
+
+let window = use open_gl_window("Triangle", 400, 400)!
+let gl = window.gl
+let program = gl.create_program(VERTEX, FRAGMENT)
+let corners = gl.create_buffer(CORNERS)
+
+write_line("{gl.version}, {gl.shading_language_version}")
+gl.use_program(program)
+gl.vertex_attribute(gl.attribute_location(program, "position"), corners, 2, 5, 0)
+gl.vertex_attribute(gl.attribute_location(program, "color"), corners, 3, 5, 2)
+gl.clear_color(0.1, 0.1, 0.15)
+
+let angle = gl.uniform_location(program, "angle")
+let clock = Time.Stopwatch.start_new()
+
+do
+    gl.uniform(angle, double(clock.elapsed_milliseconds) / 1000.0)
+    gl.clear()
+    gl.draw(DrawMode.TRIANGLES, 0, 3)
+    window.show()
+
+    case window.next_event(15)
+    when close: Event.CLOSE then break
+    when down: Event.KEY_DOWN then
+        if down.key.code == IO.KeyCode.ESCAPE then break fi
+    else
+    esac
+od

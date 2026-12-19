@@ -28,6 +28,26 @@
                     "debian": "libx11-6",
                     "alpine": "libx11"
                 }
+            },
+            "egl": {
+                "soname": "libEGL.so.1",
+                "libraries": [
+                    "EGL"
+                ],
+                "install": {
+                    "debian": "libegl1",
+                    "alpine": "mesa-egl"
+                }
+            },
+            "gles": {
+                "soname": "libGLESv2.so.2",
+                "libraries": [
+                    "GLESv2"
+                ],
+                "install": {
+                    "debian": "libgles2",
+                    "alpine": "mesa-gles"
+                }
             }
         }
     }
