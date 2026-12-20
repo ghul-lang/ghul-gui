@@ -16,6 +16,9 @@
             "path": "../src"
         }
     },
+    "wasm": {
+        "externs": "host/no-display.mjs"
+    },
     "llvm": {
         "native": {
             "egl": {

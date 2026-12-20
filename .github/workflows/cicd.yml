@@ -113,9 +113,31 @@ jobs:
     - name: Use the examples on a virtual display
       run: scripts/display-test.sh
 
+  browser-tests:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+
+    - name: Install ghul
+      run: |
+        curl -fsSL --retry 5 https://raw.githubusercontent.com/ghul-lang/ghul-cli/main/install.sh | sh
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    # The runner's image has Chrome.
+    - name: Draw in headless Chrome
+      run: node scripts/browser-test.mjs
+
   create-release:
     name: Create release
-    needs: [version, tests, display-tests]
+    needs: [version, tests, display-tests, browser-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ github.event_name == 'push' }}
