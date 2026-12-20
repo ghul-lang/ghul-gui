@@ -4,9 +4,12 @@ A window, its events and a few plain widgets for [ghūl](https://ghul.dev)
 programs. The widgets are outlines and text, drawn with
 [ghul-raster](https://github.com/ghul-lang/ghul-raster).
 
-A program that opens a window runs on Linux, as a native executable, and needs
-an X11 display and `libX11.so.6`. A Wayland desktop provides the display through
-Xwayland.
+`ghul-gui` opens windows only on Linux, and only on an X11 display. It can't open
+one on Windows, on macOS or in a browser. A Wayland desktop provides an X11
+display through Xwayland.
+
+Build a program that opens a window as a native executable. You need
+`libX11.so.6` to build it and to run it.
 
 ## using it
 
@@ -72,10 +75,21 @@ window stays open after a `CLOSE` event until the program closes it.
 ## drawing with OpenGL
 
 `open_gl_window(title, width, height)` opens a window that you draw on with
-OpenGL ES 2.0, and returns a `Result[GLWindow, IO.Error]`. The program needs
-`libEGL.so.1` and `libGLESv2.so.2` as well, which come with the graphics driver
-on most Linux desktops. A program that doesn't call `open_gl_window` doesn't
-need them.
+OpenGL ES 2.0, and returns a `Result[GLWindow, IO.Error]`. It's in a library of
+its own, `ghul-gui-gl`, which includes the rest of `ghul-gui`. Name it in your
+`ghul-project.json` instead of `ghul-gui`:
+
+```json
+"ghul-gui-gl": {
+    "git": "https://github.com/ghul-lang/ghul-gui",
+    "directory": "gl",
+    "version": ">=1.0.0"
+}
+```
+
+You need `libEGL.so.1` and `libGLESv2.so.2` to build the program and to run it.
+On Debian and Ubuntu they are in the packages `libegl1` and `libgles2`. A
+program that uses only `ghul-gui` doesn't need them.
 
 The drawing calls are in the window's `gl`:
 

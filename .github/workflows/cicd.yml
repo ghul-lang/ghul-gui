@@ -71,12 +71,27 @@ jobs:
         curl -fsSL --retry 5 https://raw.githubusercontent.com/ghul-lang/ghul-cli/main/install.sh | sh
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-    - name: Install Xlib and OpenGL ES
+    - name: Install Xlib
       if: ${{ matrix.target == 'llvm' }}
-      run: sudo apt-get update && sudo apt-get install -y libx11-6 libegl1 libgles2
+      run: sudo apt-get update && sudo apt-get install -y libx11-6
 
+    # src has a manifest of its own for the OpenGL library to depend on, since
+    # one library's directory can't be inside another's.
+    - name: Check that both ghul-gui manifests say the same
+      run: diff <(jq 'del(.sources)' ghul-project.json) <(jq 'del(.sources)' src/ghul-project.json)
+
+    # Before OpenGL ES is installed, because a program that uses only ghul-gui
+    # has to build without it.
     - name: Run the tests
       working-directory: tests
+      run: ghul test --target ${{ matrix.target }}
+
+    - name: Install OpenGL ES
+      if: ${{ matrix.target == 'llvm' }}
+      run: sudo apt-get install -y libegl1 libgles2
+
+    - name: Run the OpenGL library's tests
+      working-directory: gl/tests
       run: ghul test --target ${{ matrix.target }}
 
   display-tests:

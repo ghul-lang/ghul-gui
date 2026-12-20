@@ -16,8 +16,3 @@ has_display() -> bool => Ghul.ENVIRONMENT.instance["DISPLAY"]?
 open_window_returns_unsupported_without_a_display() is
     assert has_display() \/ is_unsupported(open_window("Test", 10, 10))
 si
-
-@test()
-open_gl_window_returns_unsupported_without_a_display() is
-    assert has_display() \/ is_unsupported(open_gl_window("Test", 10, 10))
-si
