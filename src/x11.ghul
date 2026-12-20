@@ -118,7 +118,7 @@ namespace Gui is
         @extern("libX11.so.6", "XLookupString")
         lookup_string(event: _X_EVENT ref, text: ARRAY[ubyte], size: int, symbol: uword ref, status: word) -> int static;
         @extern("libX11.so.6", "XCreateImage")
-        create_image(display: word, visual: word, depth: uint, format: int, offset: int, data: word, width: uint, height: uint, pad: int, bytes_per_line: int) -> word static;
+        create_image(display: word, visual: word, depth: uint, format: int, offset: int, data: uint ptr, width: uint, height: uint, pad: int, bytes_per_line: int) -> word static;
         @extern("libX11.so.6", "XPutImage")
         put_image(display: word, window: word, gc: word, image: word, from_x: int, from_y: int, x: int, y: int, width: uint, height: uint) -> int static;
         // This frees the image's pixels too.
@@ -126,7 +126,7 @@ namespace Gui is
         destroy_image(image: word) -> int static;
 
         @extern("libc", "calloc")
-        allocate(count: uword, size: uword) -> word static;
+        allocate(count: uword, size: uword) -> uint ptr static;
         @extern("libc", "poll")
         poll(files: _POLL ref, count: uword, wait_ms: int) -> int static;
 
@@ -344,7 +344,7 @@ namespace Gui is
 
     class _X11_WINDOW: _X11_BASE, Window is
         _gc: word
-        _pixels: word
+        _pixels: uint ptr
         _image: word
 
         open(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] static =>
@@ -371,10 +371,8 @@ namespace Gui is
 
         @suppress("unsafe-pointer")
         _fill_white() is
-            let to = cast uint ptr(_pixels)
-
             for i in 0..width * height do
-                (to + word(i))! = 0x00FFFFFFu
+                (_pixels + word(i))! = 0x00FFFFFFu
             od
         si
 
@@ -387,12 +385,11 @@ namespace Gui is
             fi
 
             let from = image.pixels
-            let to = cast uint ptr(_pixels)
 
             for i in 0..width * height do
                 let at = i * 3
 
-                (to + word(i))! =
+                (_pixels + word(i))! =
                     (uint(from[at]) << 16) | (uint(from[at + 1]) << 8) | uint(from[at + 2])
             od
 
