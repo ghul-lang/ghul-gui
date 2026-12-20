@@ -83,7 +83,7 @@ its own, `ghul-gui-gl`, which includes the rest of `ghul-gui`. Name it in your
 "ghul-gui-gl": {
     "git": "https://github.com/ghul-lang/ghul-gui",
     "directory": "gl",
-    "version": ">=0.3.1"
+    "version": ">=1.0.0"
 }
 ```
 
