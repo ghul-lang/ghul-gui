@@ -1,0 +1,181 @@
+@@IF.wasm()
+
+namespace Gui is
+    use default
+
+    // What the page supplies. An array can't cross to it, so the numbers of
+    // one go first, eight in each call of `stage`.
+    class _PAGE is
+        @extern("", "gui_gl_open")
+        open(title: string, width: int, height: int) -> int static;
+        @extern("", "gui_gl_show")
+        show() static;
+        @extern("", "gui_gl_wait_for_close")
+        wait_for_close(wait_ms: int) -> int static;
+        @extern("", "gui_gl_close")
+        close() static;
+
+        @extern("", "gui_gl_version")
+        version() -> string static;
+        @extern("", "gui_gl_shading_language_version")
+        shading_language_version() -> string static;
+        @extern("", "gui_gl_create_program")
+        create_program(vertex: string, fragment: string) -> int static;
+        // Why `create_program` gave 0.
+        @extern("", "gui_gl_problem")
+        problem() -> string static;
+        @extern("", "gui_gl_use_program")
+        use_program(program: int) static;
+        @extern("", "gui_gl_stage")
+        stage(a: double, b: double, c: double, d: double, e: double, f: double, g: double, h: double) static;
+        @extern("", "gui_gl_create_buffer")
+        create_buffer(count: int) -> int static;
+        @extern("", "gui_gl_attribute_location")
+        attribute_location(program: int, name: string) -> int static;
+        @extern("", "gui_gl_uniform_location")
+        uniform_location(program: int, name: string) -> int static;
+        @extern("", "gui_gl_vertex_attribute")
+        vertex_attribute(location: int, buffer: int, size: int, stride: int, offset: int) static;
+        @extern("", "gui_gl_uniform")
+        uniform(location: int, count: int, x: double, y: double, z: double, w: double) static;
+        @extern("", "gui_gl_uniform_matrix")
+        uniform_matrix(location: int) static;
+        @extern("", "gui_gl_enable")
+        enable(feature: int) static;
+        @extern("", "gui_gl_disable")
+        disable(feature: int) static;
+        @extern("", "gui_gl_clear_color")
+        clear_color(red: double, green: double, blue: double) static;
+        @extern("", "gui_gl_clear")
+        clear() static;
+        @extern("", "gui_gl_draw")
+        draw(mode: int, first: int, count: int) static;
+
+        init() is si
+    si
+
+    class _WEB_GL: GL is
+        version: string => _PAGE.version()
+        shading_language_version: string => _PAGE.shading_language_version()
+
+        init() is si
+
+        create_program(vertex: string, fragment: string) -> int is
+            let program = _PAGE.create_program(vertex, fragment)
+
+            if program == 0 then
+                throw Ghul.ArgumentException(_PAGE.problem())
+            fi
+
+            return program
+        si
+
+        use_program(program: int) is
+            _PAGE.use_program(program)
+        si
+
+        _stage(values: double[]) static is
+            let value = (at: int) => if at < values.count then values[at] else 0.0 fi
+            let at mut = 0
+
+            while at < values.count do
+                _PAGE.stage(value(at), value(at + 1), value(at + 2), value(at + 3), value(at + 4), value(at + 5), value(at + 6), value(at + 7))
+                at = at + 8
+            od
+        si
+
+        create_buffer(values: double[]) -> int is
+            _stage(values)
+            return _PAGE.create_buffer(values.count)
+        si
+
+        attribute_location(program: int, name: string) -> int => _PAGE.attribute_location(program, name)
+
+        uniform_location(program: int, name: string) -> int => _PAGE.uniform_location(program, name)
+
+        vertex_attribute(location: int, buffer: int, size: int, stride: int, offset: int) is
+            _PAGE.vertex_attribute(location, buffer, size, stride, offset)
+        si
+
+        uniform(location: int, x: double) is
+            _PAGE.uniform(location, 1, x, 0.0, 0.0, 0.0)
+        si
+
+        uniform(location: int, x: double, y: double) is
+            _PAGE.uniform(location, 2, x, y, 0.0, 0.0)
+        si
+
+        uniform(location: int, x: double, y: double, z: double) is
+            _PAGE.uniform(location, 3, x, y, z, 0.0)
+        si
+
+        uniform(location: int, x: double, y: double, z: double, w: double) is
+            _PAGE.uniform(location, 4, x, y, z, w)
+        si
+
+        uniform_matrix(location: int, matrix: double[,]) is
+            if !(matrix.lengths =~ (4, 4)) then
+                throw Ghul.ArgumentException("a matrix has to have four rows and four columns")
+            fi
+
+            _stage([matrix[row, column] for column in 0..4 for row in 0..4])
+            _PAGE.uniform_matrix(location)
+        si
+
+        enable(feature: Feature) is
+            _PAGE.enable(cast int(feature))
+        si
+
+        disable(feature: Feature) is
+            _PAGE.disable(cast int(feature))
+        si
+
+        clear_color(red: double, green: double, blue: double) is
+            _PAGE.clear_color(red, green, blue)
+        si
+
+        clear() is
+            _PAGE.clear()
+        si
+
+        draw(mode: DrawMode, first: int, count: int) is
+            _PAGE.draw(cast int(mode), first, count)
+        si
+    si
+
+    class _WEB_GL_WINDOW: GLWindow is
+        width: int
+        height: int
+        gl: GL
+
+        open(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] static =>
+            if _PAGE.open(title, width, height) != 0 then
+                Ghul.Result.OK(_WEB_GL_WINDOW(width, height))
+            else
+                Ghul.Result.ERROR(IO.Error.UNSUPPORTED("there is no display to open a window on"))
+            fi
+
+        init(width: int, height: int) is
+            self.width = width
+            self.height = height
+            gl = _WEB_GL()
+        si
+
+        show() is
+            _PAGE.show()
+        si
+
+        // The only event so far is a request to close.
+        next_event() -> Event is
+            _PAGE.wait_for_close(-1)
+            return Event.CLOSE
+        si
+
+        next_event(wait_ms: int) -> Event? =>
+            if _PAGE.wait_for_close(if wait_ms > 0 then wait_ms else 0 fi) == 1 then Event.CLOSE else null fi
+
+        dispose() is
+            _PAGE.close()
+        si
+    si
+si

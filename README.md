@@ -4,11 +4,11 @@ A window, its events and a few plain widgets for [ghūl](https://ghul.dev)
 programs. The widgets are outlines and text, drawn with
 [ghul-raster](https://github.com/ghul-lang/ghul-raster).
 
-`ghul-gui` opens windows only on Linux, and only on an X11 display. It can't open
-one on Windows, on macOS or in a browser. A Wayland desktop provides an X11
-display through Xwayland.
+`ghul-gui` opens windows on Linux, on an X11 display. A Wayland desktop provides
+one through Xwayland. It can't open a window on Windows or macOS. In a browser,
+it can open only a window that you [draw on with OpenGL](#in-a-web-page).
 
-Build a program that opens a window as a native executable. You need
+To open a window on the desktop, build your program as a native executable. You need
 `libX11.so.6` to build it and to run it.
 
 ## using it
@@ -120,6 +120,48 @@ events as a `Window`, but you can't put widgets on it.
 
 [examples/triangle](examples/triangle) is the whole program.
 
+## in a web page
+
+The same program can draw on a canvas in a web page. Add `wasm` to its `targets`
+and build it with `ghul build --target wasm`. The browser draws with WebGL 1.
+
+[gl/host/browser.mjs](gl/host/browser.mjs) connects the program to the page. Run
+the program in a worker, and pass `gl_worker` to the wasm loader there:
+
+```js
+const { run } = await import(loader);
+
+await run({ module, externs: gl_worker(message => postMessage(message)) });
+```
+
+On the page, give each message from the worker to `gl_page`, which draws:
+
+```js
+const page = gl_page({
+    open: (title, width, height) => document.querySelector("canvas"),
+    closed: () => console.log("closed")
+});
+
+worker.onmessage = ({ data }) => {
+    if (!page.receive(data)) {
+        // It's one of your own messages.
+    }
+};
+```
+
+`page.ask_to_close()` gives the program a `CLOSE` event. Call `page.stop()` if
+you stop the worker yourself. Serve the page with the headers that make it
+[cross-origin isolated](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated).
+[scripts/browser-test.mjs](scripts/browser-test.mjs) has a whole page.
+
+In a browser:
+
+- `CLOSE` is the only event. The program doesn't get keys or the pointer.
+- The program can have only one window open at a time.
+- The program pauses in `show()` while the page is hidden.
+- The browser limits what a shader can do. For example, the number of times a
+  `for` loop runs has to be a constant.
+
 ## widgets
 
 Add widgets to a `Form`, then call `run()`. It returns when the user closes the
@@ -152,10 +194,12 @@ display. It returns the events you give it, then `CLOSE`, and keeps each picture
 your program shows it in `frames`. Write your program as a function that takes a `Window`,
 and a test can call it with one of these.
 
-It also compiles for wasm. On wasm, `open_window` and `open_gl_window`
-always return `IO.Error.UNSUPPORTED`.
+It also compiles for wasm. On wasm, `open_window` always returns
+`IO.Error.UNSUPPORTED`. Under Node.js, `open_gl_window` returns it too.
 
 ## tests
 
 Run `ghul test` in `tests`. `scripts/display-test.sh` uses the examples on a
 virtual display, and needs `Xvfb`, `xdotool` and ImageMagick.
+`node scripts/browser-test.mjs` runs the triangle in headless Chrome, and needs
+Node.js 22 or later.

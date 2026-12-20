@@ -1,7 +1,7 @@
 {
     "name": "triangle",
     "kind": "program",
-    "targets": ["llvm"],
+    "targets": ["llvm", "wasm"],
     "sources": ["*.ghul"],
     "dependencies": {
         "ghul-runtime": { "version": ">=63.11.0" },

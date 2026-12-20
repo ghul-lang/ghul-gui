@@ -1,0 +1,87 @@
+// Uses what examples/triangle doesn't, for scripts/browser-test.mjs, and
+// prints `passed`.
+use default
+use Gui
+
+VERTEX: string =>
+    "attribute vec2 position;"
+    "uniform mat4 place;"
+    "uniform float one;"
+    "uniform vec2 two;"
+    "varying vec4 shade;"
+    "void main() {{ gl_Position = place * vec4(position, one, 1.0); shade = vec4(two, 0.0, 1.0); }}"
+
+FRAGMENT: string =>
+    "precision mediump float;"
+    "uniform vec3 three;"
+    "uniform vec4 four;"
+    "varying vec4 shade;"
+    "void main() {{ gl_FragColor = shade + vec4(three, 0.0) + four; }}"
+
+problem(gl: GL, vertex: string, fragment: string) -> string is
+    try
+        gl.create_program(vertex, fragment)
+        return "no problem"
+    catch e: Ghul.ArgumentException
+        return e.message
+    yrt
+si
+
+run() is
+    let window = use open_gl_window("Calls", 64, 64)!
+    let gl = window.gl
+
+    // The second window is refused while the first is open.
+    assert open_gl_window("Another", 10, 10) |> is_refused()
+
+    assert problem(gl, "nonsense", FRAGMENT).starts_with("the vertex shader doesn't compile: ")
+    assert problem(gl, VERTEX, "nonsense").starts_with("the fragment shader doesn't compile: ")
+    assert problem(gl, VERTEX, "precision mediump float; varying vec3 shade; void main() {{ gl_FragColor = vec4(shade, 1.0); }}").starts_with("the shaders don't link: ")
+
+    let program = gl.create_program(VERTEX, FRAGMENT)
+
+    gl.use_program(program)
+
+    assert gl.attribute_location(program, "absent") == -1
+    assert gl.uniform_location(program, "absent") == -1
+
+    // More numbers than cross in one call, and not a multiple of eight.
+    let points = gl.create_buffer([0.0 for i in 1::7] ++ [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0] |> ARRAY())
+
+    gl.vertex_attribute(gl.attribute_location(program, "position"), points, 2, 2, 7)
+    gl.uniform_matrix(gl.uniform_location(program, "place"), [1.0, 0.0, 0.0, 0.0; 0.0, 1.0, 0.0, 0.0; 0.0, 0.0, 1.0, 0.0; 0.0, 0.0, 0.0, 1.0])
+    gl.uniform(gl.uniform_location(program, "one"), 0.0)
+    gl.uniform(gl.uniform_location(program, "two"), 0.25, 0.0)
+    gl.uniform(gl.uniform_location(program, "three"), 0.0, 0.5, 0.0)
+    gl.uniform(gl.uniform_location(program, "four"), 0.0, 0.0, 0.75, 0.0)
+    gl.enable(Feature.DEPTH_TEST)
+    gl.enable(Feature.CULL_FACE)
+    gl.disable(Feature.CULL_FACE)
+    gl.clear()
+    gl.draw(DrawMode.TRIANGLES, 0, 3)
+    window.show()
+
+    assert !window.next_event(50)?
+si
+
+is_refused(opened: Ghul.Result[GLWindow, IO.Error]) -> bool =>
+    case opened
+    when failed: Ghul.Result.ERROR[GLWindow, IO.Error] then true
+    else false
+    esac
+
+run()
+
+// A window can be opened once the last one has closed, and stays open when the
+// page gives up the last one's context.
+again() is
+    let window = use open_gl_window("Again", 10, 10)!
+
+    window.gl.clear()
+    window.show()
+
+    assert !window.next_event(500)?
+si
+
+again()
+write_line("passed")

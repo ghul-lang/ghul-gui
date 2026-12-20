@@ -120,6 +120,9 @@ namespace Gui is
         ///
         /// The window doesn't keep its picture while another one covers it, so
         /// draw it again every so often even if nothing in it moves.
+        ///
+        /// In a web page this waits if the program draws faster than the page
+        /// does, and while the page is hidden.
         show()
 
         /// Waits for the next event and takes it.
@@ -139,6 +142,9 @@ namespace Gui is
     ///
     /// The result is `IO.Error.UNSUPPORTED` where there is no display to
     /// open it on, or the display can't draw with OpenGL ES.
+    ///
+    /// In a web page the window is a canvas, its only event is `CLOSE`, and a
+    /// program can have one window open at a time.
     open_gl_window(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] =>
         _open_gl_window(title, width, height)
 
@@ -148,5 +154,5 @@ namespace Gui is
 
     @IF.wasm()
     _open_gl_window(title: string, width: int, height: int) -> Ghul.Result[GLWindow, IO.Error] =>
-        Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program doesn't have a display to open a window on"))
+        _WEB_GL_WINDOW.open(title, width, height)
 si
