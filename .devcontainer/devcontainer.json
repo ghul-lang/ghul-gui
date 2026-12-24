@@ -1,0 +1,11 @@
+{
+  "name": "ghul-gui",
+  "image": "buildpack-deps:trixie-scm",
+  "postCreateCommand": "apt-get update && apt-get install -y --no-install-recommends libx11-6",
+  "customizations": {
+    "vscode": {
+      "extensions": ["degory.ghul"],
+      "settings": { "ghul.installTool": "always" }
+    }
+  }
+}
