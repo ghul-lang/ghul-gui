@@ -72,6 +72,22 @@ An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
 `POINTER_UP` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
 
+## on another system
+
+If your program runs on a system without X11, write a class that implements
+`Window` and tell `ghul-gui` how to open one:
+
+```ghul
+open_windows_with((title, width, height) => MyWindow.open(title, width, height))
+```
+
+`open_window` then uses that function. To leave the X11 window out of the
+program, so that it doesn't need `libX11`, add this to your `ghul-project.json`:
+
+```json
+"language": { "define": ["without_x11"] }
+```
+
 ## drawing with OpenGL
 
 `open_gl_window(title, width, height)` opens a window that you draw on with
