@@ -3,7 +3,10 @@ namespace Gui is
     use Raster.IMAGE
 
     /// A window that shows a picture and reports what the user does.
-    trait Window: Ghul.Disposable is
+    ///
+    /// `open_window` opens one. Implement it yourself for a kind of window that
+    /// `ghul-gui` doesn't have, and give it to `open_windows_with`.
+    trait Window: Ghul.Disposable open is
         /// The size of the window's picture, in pixels.
         width: int
         height: int
@@ -30,11 +33,24 @@ namespace Gui is
     /// The result is `IO.Error.UNSUPPORTED` where there is no display to
     /// open it on.
     open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
-        _open_window(title, width, height)
+        if let opener = _opener then opener(title, width, height) else _open_window(title, width, height) fi
+
+    /// Has `open_window` use a kind of window that `ghul-gui` doesn't
+    /// have, for a system without X11. Build with `without_x11` defined
+    /// to leave the X11 window out of the program.
+    ///
+    /// - opener: opens a window. It is given the title, the width and the
+    ///   height. Null goes back to the windows that `ghul-gui` has
+    open_windows_with(opener: ((string, int, int) -> Ghul.Result[Window, IO.Error])?) is
+        _opener = opener
+    si
+
+    _opener: ((string, int, int) -> Ghul.Result[Window, IO.Error])?
 
     @IF.not.wasm()
+    @IF.without_x11()
     _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
-        _X11_WINDOW.open(title, width, height)
+        Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the program was built without X11"))
 
     @IF.wasm()
     _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>

@@ -1,4 +1,5 @@
 @@IF.not.wasm()
+@@IF.not.without_x11()
 
 namespace Gui is
     use default
@@ -409,4 +410,7 @@ namespace Gui is
             _X.destroy_image(_image)
         si
     si
+
+    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        _X11_WINDOW.open(title, width, height)
 si

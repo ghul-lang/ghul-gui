@@ -16,3 +16,19 @@ has_display() -> bool => Ghul.ENVIRONMENT.instance["DISPLAY"]?
 open_window_returns_unsupported_without_a_display() is
     assert has_display() \/ is_unsupported(open_window("Test", 10, 10))
 si
+
+@test()
+open_window_uses_the_opener_that_it_is_given() is
+    let title mut = ""
+
+    open_windows_with((wanted: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] is
+        title = wanted
+        return Ghul.Result.OK(SCRIPTED_WINDOW(width, height, [Event.CLOSE]))
+    si)
+
+    let window = open_window("Test", 32, 18)!
+
+    open_windows_with(null)
+
+    assert title =~ "Test" /\ window.width == 32 /\ window.height == 18
+si
