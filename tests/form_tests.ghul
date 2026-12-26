@@ -153,3 +153,74 @@ a_field_says_when_an_edit_is_finished() is
     assert string.join(" ", finished) =~ "12 123"
         else "finished: {finished}"
 si
+
+// Draws a label and a field that has the keyboard.
+drawn(font: Font?, text: string, keys: Event{}) -> Raster.IMAGE is
+    let window = SCRIPTED_WINDOW(200, 80, click(20, 50) ++ keys)
+    let form = Form(window)
+    let label = form.add(Label(10, 10, text))
+    let entry = form.add(TextField(10, 40, 150, text))
+
+    if font? then
+        label.font = font
+        entry.font = font
+    fi
+
+    form.run()
+
+    return window.frames[window.frames.count - 1]
+si
+
+is_same(a: Raster.IMAGE, b: Raster.IMAGE) -> bool =>
+    a.rgb() |> index() |> all(p => p.value == b.pixels[p.index])
+
+@test()
+the_stroke_font_is_the_default() is
+    assert is_same(drawn(null, "a -> b", []), drawn(STROKE_FONT(), "a -> b", []))
+    assert !is_same(drawn(null, "a -> b", []), drawn(MONOSPACED_FONT(), "a -> b", []))
+si
+
+@test()
+a_monospaced_label_and_field_write_ghul_rasters_text() is
+    let image = drawn(MONOSPACED_FONT(), "a -> b", [])
+    let expected = Raster.IMAGE(200, 80)
+
+    expected.mono_text(10.0, 28.0, 20, "a -> b")
+    expected.mono_text(16.0, 60.0, 20, "a -> b")
+
+    // The field's letters, without its box and the caret after them.
+    for (left, top, right, bottom) in [(10, 10, 80, 34), (13, 43, 75, 66)] do
+        for y in top..bottom do
+            for x in left..right do
+                assert image.pixel(x, y) =~ expected.pixel(x, y) else "({x}, {y}) is different"
+            od
+        od
+    od
+si
+
+@test()
+the_caret_splits_joined_characters() is
+    let left = [key(IO.KeyCode.LEFT)]
+    let image = drawn(MONOSPACED_FONT(), "->", left)
+    let expected = Raster.IMAGE(200, 80)
+
+    expected.mono_text(16.0, 60.0, 20, "->", Raster.Anchor.LEFT, Raster.Ligatures.OFF)
+
+    // The caret is at 27.
+    for y in 43..66 do
+        for x in [14, 16, 18, 20, 22, 24, 30, 32, 34, 36] do
+            assert image.pixel(x, y) =~ expected.pixel(x, y) else "({x}, {y}) is different"
+        od
+    od
+si
+
+@test()
+a_long_monospaced_text_stays_inside_its_field() is
+    let image = drawn(MONOSPACED_FONT(), "0123456789012345678901234567890", [])
+
+    for y in 38..70 do
+        for x in 161..200 do
+            assert image.pixel(x, y).red == 255ub else "({x}, {y}) is drawn on"
+        od
+    od
+si

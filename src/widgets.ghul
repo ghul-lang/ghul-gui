@@ -65,11 +65,15 @@ namespace Gui is
         /// Writes a line of text halfway down it, `left` pixels from its
         /// corner.
         write(image: IMAGE, left: int, letters: string, anchor: Anchor) is
-            image.text(
-                double(x + left),
+            write(image, double(left), letters, anchor, STROKE_FONT())
+        si
+
+        /// Writes a line of text halfway down it in a font.
+        write(image: IMAGE, left: double, letters: string, anchor: Anchor, font: Font) is
+            font.write(
+                image,
+                double(x) + left,
                 double(y + height / 2) + LETTERS / 2.0,
-                LETTERS,
-                1.2,
                 letters,
                 anchor
             )
@@ -81,13 +85,20 @@ namespace Gui is
 
     /// A line of text. You can assign `text`.
     class Label(x: int, y: int, text: string public): Widget is
+        /// The font it is written in.
+        font: Font public
+
         super(x, y, 0, 24)
+
+        init(..) is
+            font = STROKE_FONT()
+        si
 
         takes_focus: bool => false
 
         draw(image: IMAGE) is
             ink(image)
-            write(image, 0, text, Anchor.LEFT)
+            write(image, 0.0, text, Anchor.LEFT, font)
         si
     si
 
@@ -195,11 +206,15 @@ namespace Gui is
         /// the keyboard to another widget.
         on_finish: () -> void public
 
+        /// The font the text is written in.
+        font: Font public
+
         super(x, y, width, 28)
 
         init(..) is
             _caret = _text.length
             on_finish = () is si
+            font = STROKE_FONT()
         si
 
         /// A field that accepts any text.
@@ -225,25 +240,33 @@ namespace Gui is
             let room = double(width - 14)
             let first mut = 0
 
-            while image.text_width(LETTERS, _text.substring(first, _caret - first)) > room do
+            while font.width_of(image, _text.substring(first, _caret - first)) > room do
                 first = first + 1
             od
 
             let last mut = _text.length
 
-            while image.text_width(LETTERS, _text.substring(first, last - first)) > room do
+            while font.width_of(image, _text.substring(first, last - first)) > room do
                 last = last - 1
             od
 
-            write(image, 6, _text.substring(first, last - first), Anchor.LEFT)
-
-            if focused /\ enabled then
-                let at = double(x + 7) +
-                    image.text_width(LETTERS, _text.substring(first, _caret - first))
-
-                image.stroke(1.0)
-                image.line(at, double(y + 6), at, double(y + height - 7))
+            if !focused \/ !enabled then
+                write(image, 6.0, _text.substring(first, last - first), Anchor.LEFT, font)
+                return
             fi
+
+            // The two sides of the caret are written separately, so that a
+            // font that joins characters doesn't join them across it.
+            let before = _text.substring(first, _caret - first)
+            let left = font.width_of(image, before)
+
+            write(image, 6.0, before, Anchor.LEFT, font)
+            write(image, 6.0 + left, _text.substring(_caret, last - _caret), Anchor.LEFT, font)
+
+            let at = double(x + 7) + left
+
+            image.stroke(1.0)
+            image.line(at, double(y + 6), at, double(y + height - 7))
         si
 
         click(x: int, y: int) is

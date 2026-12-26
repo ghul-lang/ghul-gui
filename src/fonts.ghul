@@ -1,0 +1,51 @@
+namespace Gui is
+    use default
+    use Raster.Anchor
+    use Raster.IMAGE
+
+    /// How a widget writes its text. Capital letters are 11 pixels high, so
+    /// text fits a widget of any kind.
+    trait Font is
+        /// Writes a line of text.
+        ///
+        /// - x: where it starts, is centered or ends, in pixels
+        /// - y: where the bottom of its capital letters is, in pixels
+        /// - anchor: which part of the text is at `x`
+        write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor)
+
+        /// Returns how wide some text is, in pixels.
+        width_of(image: IMAGE, letters: string) -> double
+    si
+
+    /// The font that widgets use unless you choose another. It is drawn with
+    /// thin lines, and its letters have different widths.
+    class STROKE_FONT: Font is
+        init() is si
+
+        write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
+            image.text(x, y, Widget.LETTERS, 1.2, letters, anchor)
+        si
+
+        width_of(image: IMAGE, letters: string) -> double =>
+            image.text_width(Widget.LETTERS, letters)
+    si
+
+    /// Fira Code, in which each character is 10 pixels wide. It joins runs of
+    /// characters such as `->`. It has the printable ASCII characters, and
+    /// draws any other as an empty box.
+    ///
+    /// A program that uses this has the font in it, which is under the SIL
+    /// Open Font License.
+    class MONOSPACED_FONT: Font is
+        HEIGHT: int static => 20
+
+        init() is si
+
+        write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
+            image.mono_text(x, y, HEIGHT, letters, anchor)
+        si
+
+        width_of(image: IMAGE, letters: string) -> double =>
+            double(image.mono_text_width(HEIGHT, letters))
+    si
+si
