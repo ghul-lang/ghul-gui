@@ -399,3 +399,116 @@ a_line_that_is_too_long_stays_inside_its_list() is
         od
     od
 si
+
+@test()
+a_window_with_a_scale_of_2_shows_a_form_twice_as_large() is
+    let presses mut = 0
+    let window = SCRIPTED_WINDOW(400, 200, click(150, 60))
+
+    window.scale = 2
+
+    let form = Form(window)
+
+    // The second one is what a click at (150, 60) without the scale presses.
+    form.add(Button(10, 10, 80, "Press", () is presses = presses + 1 si))
+    form.add(Button(110, 40, 80, "Other", () is presses = presses + 10 si))
+    form.run()
+
+    let frame = window.frames[0]
+
+    assert presses == 1 else "{presses} presses"
+    assert frame.width == 400 /\ frame.height == 200
+
+    // The left line of the first button is 2 pixels wide, and isn't blended
+    // with what is beside it.
+    assert [frame.pixel(x, 40).red for x in 18::21] =~ [255ub, 0ub, 0ub, 255ub]
+si
+
+@test()
+text_has_about_the_same_width_at_both_scales() is
+    let small = Raster.IMAGE(100, 50), large = Raster.IMAGE(200, 100)
+
+    large.view(0.0, 50.0, 100.0, 0.0)
+    assert scale_of(small) == 1 /\ scale_of(large) == 2
+
+    let fonts: Font[] = [SANS_FONT(), MONOSPACED_FONT(), STROKE_FONT()]
+
+    for font in fonts do
+        let before = font.width_of(small, "Nine letters"), after = font.width_of(large, "Nine letters")
+
+        assert abs(before - after) < 6.0 else "{before} and {after}"
+    od
+si
+
+@test()
+a_view_that_a_program_sets_is_not_a_scale() is
+    let image = Raster.IMAGE(200, 100)
+
+    image.view(-1.0, -1.0, 1.0, 1.0)
+
+    assert scale_of(image) == 1
+si
+
+@test()
+widgets_move_and_stretch_with_the_window() is
+    let window = SCRIPTED_WINDOW(200, 100, [Event.RESIZED(260, 140), Event.RESIZED(150, 90), Event.RESIZED(230, 100)])
+    let form = Form(window)
+    let entry = form.add(TextField(10, 10, 100, "")), close = form.add(Button(120, 60, 70, "Close", () is si))
+    let stays = form.add(Label(10, 40, "Stays"))
+    let list = form.add(ListBox(10, 70, 50, 28, ["a", "b", "c"], (_: int) is si))
+
+    entry.across = Fit.BOTH
+    close.across = Fit.END
+    close.down = Fit.END
+    list.down = Fit.BOTH
+    form.run()
+
+    assert entry.x == 10 /\ entry.width == 130 else "the field is {entry.width} wide"
+    assert close.x == 150 /\ close.y == 60 /\ close.width == 70
+    assert stays.x == 10 /\ stays.y == 40
+    assert list.height == 28 else "the list is {list.height} high"
+    assert [(frame.width, frame.height) for frame in window.frames] =~ [(200, 100), (260, 140), (150, 90), (230, 100)]
+si
+
+@test()
+a_list_that_gets_higher_shows_lines_above_the_last() is
+    let form = Form(SCRIPTED_WINDOW(200, 60, [Event.RESIZED(200, 108)] ++ click(20, 20)))
+    let list = form.add(ListBox(0, 0, 100, 52, ["a", "b", "c", "d"], (_: int) is si))
+
+    list.down = Fit.BOTH
+    list.selected = 3
+    form.run()
+
+    assert list.selected == 0 else "line {list.selected} is selected"
+si
+
+@test()
+a_question_stays_in_the_middle_when_the_window_changes() is
+    let window = SCRIPTED_WINDOW(300, 200, [Event.RESIZED(400, 300)] ++ click(120, 160))
+    let form = Form(window)
+    let close = form.add(Button(200, 160, 80, "Close", () is si))
+
+    close.across = Fit.END
+
+    // The Yes button was at (60, 106), and is now 50 further right and down.
+    assert form.confirm("Sure?")
+    assert close.x == 300
+    assert window.frames[1].width == 400 /\ window.frames[1].height == 300
+
+    // The right side of the other button, beside the question.
+    assert window.frames[1].pixel(379, 170).red < 255ub
+si
+
+@test()
+a_program_can_give_a_widget_the_keyboard() is
+    let form = Form(SCRIPTED_WINDOW(200, 100, [key(IO.KeyCode.DOWN)]))
+
+    form.add(Button(120, 10, 70, "Close", () is si))
+
+    let list = form.add(ListBox(0, 0, 100, 80, ["a", "b"], (_: int) is si))
+
+    form.focus(list)
+    form.run()
+
+    assert list.selected == 1 else "line {list.selected} is selected"
+si

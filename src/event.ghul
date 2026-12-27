@@ -14,6 +14,11 @@ namespace Gui is
         POINTER_DOWN(x: int, y: int, button: int)
         /// A pointer button was let go.
         POINTER_UP(x: int, y: int, button: int)
+        /// The user changed the size of a window that is `RESIZABLE`. The size
+        /// is in pixels, and the window's `width` and `height` have it when you
+        /// take this event. The window shows the old picture until you give
+        /// `present` one of the new size.
+        RESIZED(width: int, height: int)
         /// The user asked for the window to close. It stays open until the
         /// program closes it.
         CLOSE

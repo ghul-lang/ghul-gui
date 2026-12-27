@@ -2,6 +2,18 @@ namespace Gui is
     use Collections.LIST
     use Raster.IMAGE
 
+    /// What a window can do, if you ask for it when you open it. A system
+    /// that can't do it opens the window without it.
+    enum WindowFeature is
+        /// On a screen with so many pixels that the system shows windows at
+        /// twice their size, the window's picture has a pixel for each pixel
+        /// of the screen. Its `scale` is then 2.
+        SHARP,
+        /// The user can make the window larger, and smaller again, but not
+        /// smaller than it opened. It sends `Event.RESIZED`.
+        RESIZABLE,
+    si
+
     /// A window that shows a picture and reports what the user does.
     ///
     /// `open_window` opens one. Implement it yourself for a kind of window that
@@ -10,6 +22,10 @@ namespace Gui is
         /// The size of the window's picture, in pixels.
         width: int
         height: int
+
+        /// How many pixels wide and high to draw what would be one pixel in a
+        /// window that isn't `SHARP`. It is 1 or 2.
+        scale: int => 1
 
         /// Shows an image, which has to be the size of the window. The image
         /// can be drawn on again straight away: what is shown is a copy.
@@ -33,7 +49,20 @@ namespace Gui is
     /// The result is `IO.Error.UNSUPPORTED` where there is no display to
     /// open it on.
     open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
-        if let opener = _opener then opener(title, width, height) else _open_window(title, width, height) fi
+        open_window(title, width, height, [])
+
+    /// Opens a window that can do more.
+    ///
+    /// - title: what the window's title bar shows
+    /// - width, height: the size of its picture, in pixels. If its `scale` is
+    ///   2, the picture is twice this size
+    /// - features: what to ask for
+    open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
+        if let opener = _opener then
+            opener(title, width, height, features)
+        else
+            _open_window(title, width, height, features)
+        fi
 
     /// Has `open_window` use a kind of window that `ghul-gui` doesn't
     /// have, for a system without X11. Build with `without_x11` defined
@@ -42,26 +71,41 @@ namespace Gui is
     /// - opener: opens a window. It is given the title, the width and the
     ///   height. Null goes back to the windows that `ghul-gui` has
     open_windows_with(opener: ((string, int, int) -> Ghul.Result[Window, IO.Error])?) is
+        if opener? then
+            open_windows_with((title: string, width: int, height: int, _: WindowFeature[]) => opener(title, width, height))
+        else
+            _opener = null
+        fi
+    si
+
+    /// Does the same with an opener that is also given the features that the
+    /// program asks for.
+    open_windows_with(opener: (string, int, int, WindowFeature[]) -> Ghul.Result[Window, IO.Error]) is
         _opener = opener
     si
 
-    _opener: ((string, int, int) -> Ghul.Result[Window, IO.Error])?
+    _opener: ((string, int, int, WindowFeature[]) -> Ghul.Result[Window, IO.Error])?
 
     @IF.not.wasm()
     @IF.without_x11()
-    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
         Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the program was built without X11"))
 
     @IF.wasm()
-    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
         Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program doesn't have a display to open a window on"))
 
     /// A window with no display behind it, for tests: it gives out a list of
     /// events and keeps the pictures it is shown.
     ///
-    /// Once the events run out, every later one is `Event.CLOSE`.
+    /// Once the events run out, every later one is `Event.CLOSE`. An
+    /// `Event.RESIZED` changes its size.
     class SCRIPTED_WINDOW(width: int public, height: int public, events: Collections.Iterable[Event]): Window is
         _waiting: Collections.QUEUE[Event]
+
+        /// How many pixels to draw for each one of a window that isn't
+        /// `SHARP`. You can assign it before the program uses the window.
+        scale: int public
 
         /// A copy of each picture shown, in order.
         frames: LIST[IMAGE]
@@ -69,14 +113,23 @@ namespace Gui is
         init(..) is
             _waiting = Collections.QUEUE[Event](events)
             frames = LIST[IMAGE]()
+            scale = 1
         si
 
         present(image: IMAGE) is
             frames.add(IMAGE.from_rgb(image.width, image.height, image.rgb()))
         si
 
-        next_event() -> Event =>
-            if _waiting.count > 0 then _waiting.dequeue() else Event.CLOSE fi
+        next_event() -> Event is
+            let event = if _waiting.count > 0 then _waiting.dequeue() else Event.CLOSE fi
+
+            if let resized: Event.RESIZED = event then
+                width = resized.width
+                height = resized.height
+            fi
+
+            return event
+        si
 
         next_event(wait_ms: int) -> Event? => next_event()
 

@@ -59,7 +59,7 @@ form.run()
 
 `open_window(title, width, height)` opens a window and returns a
 `Result[Window, IO.Error]`. If the program can't open a display, the error is
-`IO.Error.UNSUPPORTED`. The user can't resize the window.
+`IO.Error.UNSUPPORTED`.
 
 - `present(image)` shows a `Raster.IMAGE` that is the same size as the window.
   It copies the image, so you can draw the next frame on the same one.
@@ -69,8 +69,25 @@ form.run()
 - `dispose()` closes the window. `use` calls it for you.
 
 An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
-`POINTER_UP` or `CLOSE`. Positions are in pixels from the top left corner. The
+`POINTER_UP`, `RESIZED` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
+
+To ask for a window that can do more, add a list of features:
+
+```ghul
+let window = use open_window("Greeter", 320, 180, [WindowFeature.SHARP, WindowFeature.RESIZABLE])!
+```
+
+- `RESIZABLE`: the user can change the size of the window, but can't make it smaller
+  than it opened. You then get a `RESIZED` event, and `width` and `height` have the new
+  size. Give `present` an image of that size.
+- `SHARP`: some systems show windows at twice their size on a screen with a lot of
+  pixels. With this feature, the window's picture has a pixel for each pixel of the
+  screen instead. The window's `scale` is then 2, and its `width` and `height` are twice
+  what you asked for, so draw everything twice as large. In an X11 window, `scale` is
+  always 1.
+
+A `Form` does all of that for you.
 
 ## on another system
 
@@ -80,6 +97,9 @@ If your program runs on a system without X11, write a class that implements
 ```ghul
 open_windows_with((title, width, height) => MyWindow.open(title, width, height))
 ```
+
+If your windows can be `SHARP` or `RESIZABLE`, use a function with a fourth argument,
+which is the list of features.
 
 `open_window` then uses that function. To leave the X11 window out of the
 program, so that it doesn't need `libX11`, add this to your `ghul-project.json`:
@@ -197,7 +217,15 @@ window or the program calls `close()`.
 To run some code when the user finishes an edit, by pressing Enter or moving to
 another widget, assign the field's `on_finish`. To stop the user acting on a
 widget, set `enabled` to false. Tab moves the keyboard focus from one widget
-to the next.
+to the next. To choose the widget that has it when the window opens, call
+`form.focus(widget)`.
+
+If the window is `RESIZABLE`, choose what each widget does when the size changes. Assign
+its `across` for the width, and its `down` for the height:
+
+- `Fit.START`: it stays where it is. This is the default.
+- `Fit.END`: it moves with the right or the bottom edge of the window.
+- `Fit.BOTH`: it gets wider or higher with the window.
 
 A `ListBox` calls `on_choose` with a line's index when the user double-clicks the
 line, or presses Enter while it is selected. To run some code when the user selects
@@ -230,13 +258,15 @@ thin lines. To use a font of your own, write a class that implements `Font`.
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
 
-To make a widget of your own, extend `Widget`.
+To make a widget of your own, extend `Widget`. To draw lines, set their width with
+`thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
+wide if the window's `scale` is 2.
 
 ## testing a program
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
 display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`. Write your program as a function that takes a `Window`,
+your program shows it in `frames`. To test with a larger scale, assign its `scale`. Write your program as a function that takes a `Window`,
 and a test can call it with one of these.
 
 It also compiles for wasm. On wasm, `open_window` always returns

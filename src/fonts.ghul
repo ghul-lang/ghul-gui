@@ -4,17 +4,40 @@ namespace Gui is
     use Raster.IMAGE
     use Raster.Weight
 
+    /// Returns how many of an image's pixels a widget has to draw for each unit
+    /// of its positions and sizes. It is 2 if the image is for a window whose
+    /// `scale` is 2, and otherwise 1.
+    ///
+    /// A `Form` gives such an image a view, which converts positions but not
+    /// the widths of lines or the heights of letters.
+    scale_of(image: IMAGE) -> int is
+        let bounds = image.bounds
+
+        return
+            if
+                bounds.left == 0.0 /\ bounds.top == 0.0 /\
+                bounds.right * 2.0 == double(image.width) /\ bounds.bottom * 2.0 == double(image.height)
+            then
+                2
+            else
+                1
+            fi
+    si
+
     /// How a widget writes its text. Capital letters are 11 pixels high, so
     /// text fits a widget of any kind.
+    ///
+    /// If `scale_of` the image is 2, a font draws letters of twice the size.
+    /// Its positions and widths are still in the widgets' units.
     trait Font is
         /// Writes a line of text.
         ///
-        /// - x: where it starts, is centered or ends, in pixels
-        /// - y: where the bottom of its capital letters is, in pixels
+        /// - x: where it starts, is centered or ends
+        /// - y: where the bottom of its capital letters is
         /// - anchor: which part of the text is at `x`
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor)
 
-        /// Returns how wide some text is, in pixels.
+        /// Returns how wide some text is.
         width_of(image: IMAGE, letters: string) -> double
     si
 
@@ -34,11 +57,11 @@ namespace Gui is
         si
 
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
-            image.sans_text(x, y, HEIGHT, letters, anchor, weight)
+            image.sans_text(x, y, HEIGHT * scale_of(image), letters, anchor, weight)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            double(image.sans_text_width(HEIGHT, letters, weight))
+            double(image.sans_text_width(HEIGHT * scale_of(image), letters, weight)) / scale_of(image)
     si
 
     /// A font drawn with thin lines, whose letters have different widths.
@@ -46,11 +69,13 @@ namespace Gui is
         init() is si
 
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
-            image.text(x, y, Widget.LETTERS, 1.2, letters, anchor)
+            let scale = double(scale_of(image))
+
+            image.text(x, y, Widget.LETTERS * scale, 1.2 * scale, letters, anchor)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            image.text_width(Widget.LETTERS, letters)
+            image.text_width(Widget.LETTERS * scale_of(image), letters) / scale_of(image)
     si
 
     /// Fira Code, in which each character is 10 pixels wide. It joins runs of
@@ -65,10 +90,10 @@ namespace Gui is
         init() is si
 
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
-            image.mono_text(x, y, HEIGHT, letters, anchor)
+            image.mono_text(x, y, HEIGHT * scale_of(image), letters, anchor)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            double(image.mono_text_width(HEIGHT, letters))
+            double(image.mono_text_width(HEIGHT * scale_of(image), letters)) / scale_of(image)
     si
 si

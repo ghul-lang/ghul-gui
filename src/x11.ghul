@@ -15,7 +15,8 @@ namespace Gui is
         window: word public field
         root: word public field
         child: word public field
-        // For a message from the window manager, what it says.
+        // For a message from the window manager, what it says. For a new size,
+        // the width is in the low half and the height in the high half.
         time: word public field
         x: int public field
         y: int public field
@@ -116,6 +117,8 @@ namespace Gui is
         pending(display: word) -> int static;
         @extern("libX11.so.6", "XNextEvent")
         next_event(display: word, event: _X_EVENT ref) -> int static;
+        @extern("libX11.so.6", "XCheckTypedWindowEvent")
+        take_event(display: word, window: word, type: int, event: _X_EVENT ref) -> int static;
         @extern("libX11.so.6", "XLookupString")
         lookup_string(event: _X_EVENT ref, text: ARRAY[ubyte], size: int, symbol: uword ref, status: word) -> int static;
         @extern("libX11.so.6", "XCreateImage")
@@ -142,12 +145,14 @@ namespace Gui is
         _BUTTON_UP: int static => 5
         _MOTION: int static => 6
         _EXPOSE: int static => 12
+        _CONFIGURE: int static => 22
         _MESSAGE: int static => 33
 
         display: word protected
         screen: int protected
         window: word protected
         _close_message: word
+        _is_resizable: bool
         _open: bool
 
         width: int
@@ -174,6 +179,11 @@ namespace Gui is
         si
 
         init(display: word, title: string, width: int, height: int) is
+            init(display, title, width, height, false)
+        si
+
+        init(display: word, title: string, width: int, height: int, is_resizable: bool) is
+            _is_resizable = is_resizable
             self.display = display
             screen = _X.default_screen(display)
             self.width = width
@@ -186,8 +196,9 @@ namespace Gui is
 
             let hints mut = _X_SIZE_HINTS()
 
-            // The minimum and maximum size are the two that are given.
-            hints.flags = 48L
+            // The minimum size is given, and the maximum too if the user can't
+            // change the size.
+            hints.flags = if is_resizable then 16L else 48L fi
             hints.min_width = width
             hints.max_width = width
             hints.min_height = height
@@ -196,8 +207,8 @@ namespace Gui is
             _X.set_size_hints(display, window, hints ref)
             _X.set_title(display, window, title)
 
-            // Keys, buttons, pointer motion and exposure.
-            _X.select_input(display, window, 1L | 2L | 4L | 8L | 64L | 32768L)
+            // Keys, buttons, pointer motion, exposure and changes of size.
+            _X.select_input(display, window, 1L | 2L | 4L | 8L | 64L | 32768L | if is_resizable then 131072L else 0L fi)
 
             let close_message mut = _X.intern_atom(display, "WM_DELETE_WINDOW", 0)
 
@@ -214,6 +225,29 @@ namespace Gui is
 
         // Part of the window has to be drawn again.
         exposed()
+
+        // `width` and `height` changed.
+        resized() is si
+
+        // Returns an event if the window has another size now. A drag changes the
+        // size many times, and only the last one that has arrived matters.
+        _new_size(event: _X_EVENT) -> Event? is
+            let last mut = event
+
+            while _X.take_event(display, window, _CONFIGURE, last ref) != 0 do od
+
+            let new_width = int(last.time & 0xFFFFFFFFw), new_height = int(last.time >> 32)
+
+            if new_width == width /\ new_height == height then
+                return null
+            fi
+
+            width = new_width
+            height = new_height
+            resized()
+
+            return Event.RESIZED(width, height)
+        si
 
         next_event() -> Event is
             do
@@ -257,6 +291,8 @@ namespace Gui is
                 exposed()
 
                 return null
+            elif event.type == _CONFIGURE then
+                return _new_size(event)
             fi
 
             let button = int(event.detail)
@@ -348,16 +384,22 @@ namespace Gui is
         _pixels: uint ptr
         _image: word
 
-        open(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] static =>
-            _X11_BASE.connect(width, height) &|> _opened(title, width, height)
+        open(title: string, width: int, height: int, is_resizable: bool) -> Ghul.Result[Window, IO.Error] static =>
+            _X11_BASE.connect(width, height) &|> _opened(title, width, height, is_resizable)
 
-        _opened(display: word, title: string, width: int, height: int) -> Window static =>
-            _X11_WINDOW(display, title, width, height)
+        _opened(display: word, title: string, width: int, height: int, is_resizable: bool) -> Window static =>
+            _X11_WINDOW(display, title, width, height, is_resizable)
 
-        init(display: word, title: string, width: int, height: int) is
-            super.init(display, title, width, height)
+        init(display: word, title: string, width: int, height: int, is_resizable: bool) is
+            super.init(display, title, width, height, is_resizable)
 
             _gc = _X.default_gc(display, screen)
+            _make_image()
+
+            map()
+        si
+
+        _make_image() is
             _pixels = _X.allocate(uword(width * height), 4uw)
             _image = _X.create_image(
                 display, _X.default_visual(display, screen),
@@ -366,8 +408,11 @@ namespace Gui is
             )
 
             _fill_white()
+        si
 
-            map()
+        resized() is
+            _X.destroy_image(_image)
+            _make_image()
         si
 
         @suppress("unsafe-pointer")
@@ -402,6 +447,8 @@ namespace Gui is
         si
     si
 
-    _open_window(title: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
-        _X11_WINDOW.open(title, width, height)
+    // A screen with many pixels doesn't make an X11 window larger, so `SHARP`
+    // doesn't change anything here.
+    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
+        _X11_WINDOW.open(title, width, height, features |> any(f => f == WindowFeature.RESIZABLE))
 si

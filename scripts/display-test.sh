@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Builds the examples and uses them on a virtual display. In greeter it types
-# a name, presses Greet, then Quit, then Yes. In triangle it checks the color
+# Builds the examples and uses them on a virtual display. In greeter it makes
+# the window larger, checks that the name's field is wider, types a name, presses Greet, then Quit, then Yes. In triangle it checks the color
 # in the middle of the window, then presses Escape. Passes if each program
 # then exits by itself with status 0. Needs ghul, Xvfb, xdotool and
 # ImageMagick.
@@ -29,11 +29,22 @@ click() {
     sleep 0.3
 }
 
+xdotool windowsize --sync "$window" 420 220
+sleep 0.5
+
+# The right side of the field is at 299 in the window's first size.
+side=$(import -window "$window" -crop 1x1+399+30 -depth 8 rgb:- | od -An -tu1)
+
+if [ "$(echo $side)" = "255 255 255" ]; then
+    echo "the field didn't get wider with the window"
+    exit 1
+fi
+
 click 200 30
 xdotool type World
 click 70 110
 click 180 110
-click 115 108
+click 165 128
 
 wait "$greeter"
 echo "greeter ran and quit"
