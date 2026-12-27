@@ -2,6 +2,7 @@ namespace Gui is
     use default
     use Raster.Anchor
     use Raster.IMAGE
+    use Raster.Weight
 
     /// How a widget writes its text. Capital letters are 11 pixels high, so
     /// text fits a widget of any kind.
@@ -17,8 +18,30 @@ namespace Gui is
         width_of(image: IMAGE, letters: string) -> double
     si
 
-    /// The font that widgets use unless you choose another. It is drawn with
-    /// thin lines, and its letters have different widths.
+    /// Fira Sans, the font that widgets use unless you choose another. Its
+    /// characters have different widths, digits too, so use `MONOSPACED_FONT`
+    /// for a number that changes. It has the printable ASCII characters, and
+    /// draws any other as an empty box.
+    ///
+    /// The font is under the SIL Open Font License.
+    ///
+    /// - weight: how thick the letters are
+    class SANS_FONT(weight: Weight public): Font is
+        HEIGHT: int static => 20
+
+        init() is
+            init(Weight.REGULAR)
+        si
+
+        write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
+            image.sans_text(x, y, HEIGHT, letters, anchor, weight)
+        si
+
+        width_of(image: IMAGE, letters: string) -> double =>
+            double(image.sans_text_width(HEIGHT, letters, weight))
+    si
+
+    /// A font drawn with thin lines, whose letters have different widths.
     class STROKE_FONT: Font is
         init() is si
 

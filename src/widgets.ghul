@@ -65,7 +65,7 @@ namespace Gui is
         /// Writes a line of text halfway down it, `left` pixels from its
         /// corner.
         write(image: IMAGE, left: int, letters: string, anchor: Anchor) is
-            write(image, double(left), letters, anchor, STROKE_FONT())
+            write(image, double(left), letters, anchor, SANS_FONT())
         si
 
         /// Writes a line of text halfway down it in a font.
@@ -91,7 +91,7 @@ namespace Gui is
         super(x, y, 0, 24)
 
         init(..) is
-            font = STROKE_FONT()
+            font = SANS_FONT()
         si
 
         takes_focus: bool => false
@@ -114,7 +114,7 @@ namespace Gui is
         draw(image: IMAGE) is
             ink(image)
             box(image, 0, 0, width, height, if pressed \/ focused then 2.0 else 1.0 fi)
-            write(image, width / 2, text, Anchor.CENTER)
+            write(image, double(width) / 2.0, text, Anchor.CENTER, SANS_FONT(Raster.Weight.MEDIUM))
         si
 
         click(x: int, y: int) is
@@ -140,7 +140,7 @@ namespace Gui is
         super(x, y, 24, 24)
 
         init(..) is
-            width = 24 + int(IMAGE(1, 1).text_width(LETTERS, self.text))
+            width = 24 + int(SANS_FONT().width_of(IMAGE(1, 1), self.text))
         si
 
         /// A box that the program only reads.
@@ -214,7 +214,7 @@ namespace Gui is
         init(..) is
             _caret = _text.length
             on_finish = () is si
-            font = STROKE_FONT()
+            font = SANS_FONT()
         si
 
         /// A field that accepts any text.

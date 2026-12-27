@@ -198,8 +198,9 @@ another widget, assign the field's `on_finish`. To stop the user acting on a
 widget, set `enabled` to false. Tab moves the keyboard focus from one widget
 to the next.
 
-A `Label` or a `TextField` can use a monospaced font, for code or for numbers that
-have to line up. Assign its `font`:
+Widgets write their text in `SANS_FONT`, which is Fira Sans. A `Label` or a
+`TextField` can use a monospaced font instead, for code or for numbers that change
+or have to line up. Assign its `font`:
 
 ```ghul
 let total = form.add(Label(20, 60, "total -> 12"))
@@ -207,9 +208,10 @@ let total = form.add(Label(20, 60, "total -> 12"))
 total.font = MONOSPACED_FONT()
 ```
 
-`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. It has the
-printable ASCII characters, and draws any other as an empty box. The default is
-`STROKE_FONT`. To use a font of your own, write a class that implements `Font`.
+`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. Both fonts
+have the printable ASCII characters, and draw any other as an empty box.
+`SANS_FONT(Raster.Weight.MEDIUM)` is slightly thicker. `STROKE_FONT` is drawn with
+thin lines. To use a font of your own, write a class that implements `Font`.
 
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
@@ -235,8 +237,11 @@ Node.js 22 or later.
 
 ## license
 
-`ghul-gui` is under the [MIT license](LICENSE). Fira Code, which `MONOSPACED_FONT`
-uses, is under the SIL Open Font License, Version 1.1. It comes from ghul-raster,
-and your program has it only if you use `MONOSPACED_FONT`. If you distribute a
-program that uses it, include
-[the font's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt).
+`ghul-gui` is under the [MIT license](LICENSE). Fira Sans, which widgets use, and
+Fira Code, which `MONOSPACED_FONT` uses, are under the SIL Open Font License,
+Version 1.1. They come from ghul-raster. If you distribute a program that uses
+widgets, include
+[Fira Sans's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-sans-OFL.txt).
+If it uses `MONOSPACED_FONT`, include
+[Fira Code's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt)
+too.
