@@ -377,7 +377,6 @@ namespace Gui is
             od
         si
 
-        @suppress("unsafe-pointer")
         present(image: IMAGE) is
             if image.width != width \/ image.height != height then
                 throw Ghul.ArgumentException(
@@ -385,15 +384,7 @@ namespace Gui is
                 )
             fi
 
-            let from = image.pixels
-
-            for i in 0..width * height do
-                let at = i * 3
-
-                (_pixels + word(i))! =
-                    (uint(from[at]) << 16) | (uint(from[at + 1]) << 8) | uint(from[at + 2])
-            od
-
+            image.copy_to(cast word(_pixels), width * 4, false)
             _show()
         si
 
