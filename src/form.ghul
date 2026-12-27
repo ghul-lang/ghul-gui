@@ -7,22 +7,39 @@ namespace Gui is
     ///
     /// Clicking a widget gives it the keyboard, and Tab moves the keyboard
     /// to the next one.
+    ///
+    /// If the user changes the size of the window, each widget moves or changes
+    /// its own size as its `across` and `down` say.
     class Form(window: Window) is
         _window
         _image: IMAGE
         _widgets: LIST[Widget]
         _focus: Widget?
         _pressed: Widget?
-        _behind: IMAGE?
+
+        // The form that this one asks a question over.
+        _outer: Form?
+
+        // The size that the widgets are arranged for, and the least it can be.
+        // The window's own size can be less than that, because a window manager
+        // can ignore the least size that it is given.
+        _width: int
+        _height: int
+        _least_width: int
+        _least_height: int
         _is_open: bool
 
         init(..) is
             _image = IMAGE(window.width, window.height)
             _widgets = LIST[Widget]()
+            _width = window.width / window.scale
+            _height = window.height / window.scale
+            _least_width = _width
+            _least_height = _height
         si
 
-        _init_behind(behind: IMAGE) is
-            _behind = behind
+        _init_outer(outer: Form) is
+            _outer = outer
         si
 
         /// Adds a widget, and gives it back so that you can keep it.
@@ -56,13 +73,13 @@ namespace Gui is
 
             let width = max(int(SANS_FONT().width_of(_image, question)) + 40, 220)
             let height = 100
-            let left = (_window.width - width) / 2
-            let top = (_window.height - height) / 2
+            let left = (_width - width) / 2
+            let top = (_height - height) / 2
             let answer mut = false
 
             let form = Form(_window)
 
-            form._init_behind(_image)
+            form._init_outer(self)
             form.add(_Panel(left, top, width, height))
             form.add(Label(left + 20, top + 16, question))
 
@@ -79,10 +96,18 @@ namespace Gui is
 
         /// The form's picture, as `run` shows it.
         draw() -> IMAGE is
-            if let behind = _behind then
+            if let outer = _outer then
+                let behind = outer._image
+
                 _image = IMAGE.from_rgb(behind.width, behind.height, behind.rgb())
             else
                 _image.clear()
+            fi
+
+            if _window.scale != 1 then
+                // This converts the widgets' positions to pixels. Its bottom is
+                // the larger number, so that they still count downwards.
+                _image.view(0.0, double(_image.height) / _window.scale, double(_image.width) / _window.scale, 0.0)
             fi
 
             for widget in _widgets do
@@ -99,29 +124,90 @@ namespace Gui is
             when down: Event.POINTER_DOWN then
                 // Buttons 4 and 5 are the wheel.
                 case down.button
-                when 1 then _press(down.x, down.y)
-                when 4 then _scroll(down.x, down.y, -1)
-                when 5 then _scroll(down.x, down.y, 1)
+                when 1 then _press(_units(down.x), _units(down.y))
+                when 4 then _scroll(_units(down.x), _units(down.y), -1)
+                when 5 then _scroll(_units(down.x), _units(down.y), 1)
                 else
                 esac
             when move: Event.POINTER_MOVE then
                 if let widget = _pressed then
-                    widget.drag(move.x - widget.x, move.y - widget.y)
+                    widget.drag(_units(move.x) - widget.x, _units(move.y) - widget.y)
                 fi
             when up: Event.POINTER_UP then
                 if up.button == 1 then
-                    _release(up.x, up.y)
+                    _release(_units(up.x), _units(up.y))
                 fi
             when down: Event.KEY_DOWN then
                 _key(down.key)
+            when resized: Event.RESIZED then
+                _resize(resized.width, resized.height)
             else
             esac
+        si
+
+        // Converts a position from pixels of the picture. A position to the
+        // left of the window or above it is less than 0, and rounds down too.
+        _units(pixels: int) -> int =>
+            if pixels >= 0 then
+                pixels / _window.scale
+            else
+                (pixels - _window.scale + 1) / _window.scale
+            fi
+
+        // Arranges the widgets for a new size of the window, in pixels.
+        _resize(width: int, height: int) is
+            let new_width = max(width / _window.scale, _least_width)
+            let new_height = max(height / _window.scale, _least_height)
+
+            if let outer = _outer then
+                outer._resize(width, height)
+                outer.draw()
+
+                // The box stays in the middle, and all the widgets are in it.
+                let box = _widgets[0]
+                let right = (new_width - box.width) / 2 - box.x
+                let down = (new_height - box.height) / 2 - box.y
+
+                for widget in _widgets do
+                    widget.x = widget.x + right
+                    widget.y = widget.y + down
+                od
+            else
+                _image = IMAGE(width, height)
+
+                for widget in _widgets do
+                    _fit(widget, new_width - _width, new_height - _height)
+                od
+            fi
+
+            _width = new_width
+            _height = new_height
+        si
+
+        // Moves a widget or changes its size, for a window that is this much
+        // wider and higher than before.
+        _fit(widget: Widget, wider: int, higher: int) is
+            case widget.across
+            when Fit.END then widget.x = widget.x + wider
+            when Fit.BOTH then widget.width = widget.width + wider
+            else
+            esac
+
+            case widget.down
+            when Fit.END then widget.y = widget.y + higher
+            when Fit.BOTH then widget.height = widget.height + higher
+            else
+            esac
+
+            if widget.across == Fit.BOTH \/ widget.down == Fit.BOTH then
+                widget.resized()
+            fi
         si
 
         _press(x: int, y: int) is
             for widget in _widgets do
                 if widget.enabled /\ widget.takes_focus /\ widget.contains(x, y) then
-                    _give_focus(widget)
+                    focus(widget)
                     widget.pressed = true
                     _pressed = widget
                     widget.press(x - widget.x, y - widget.y)
@@ -152,7 +238,7 @@ namespace Gui is
         _key(key: IO.Key) is
             if key.code == KeyCode.TAB then
                 _move_focus(if key.shift then -1 else 1 fi)
-            elif key.code == KeyCode.ESCAPE /\ _behind? then
+            elif key.code == KeyCode.ESCAPE /\ _outer? then
                 close()
             elif let widget = _focus then
                 if widget.enabled then
@@ -176,10 +262,12 @@ namespace Gui is
                 fi
             od
 
-            _give_focus(able[(at + step + able.count) % able.count])
+            focus(able[(at + step + able.count) % able.count])
         si
 
-        _give_focus(to: Widget) is
+        /// Gives the keyboard to a widget. Until you call this, or the user
+        /// clicks a widget or presses Tab, no widget has it.
+        focus(to: Widget) is
             if let from = _focus /\ from != to then
                 from.leave()
             fi

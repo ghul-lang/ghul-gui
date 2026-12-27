@@ -4,11 +4,26 @@ namespace Gui is
     use Raster.IMAGE
     use IO.KeyCode
 
+    /// What happens to a widget's position and size, across or down, when the
+    /// user makes the window larger or smaller.
+    enum Fit is
+        /// It stays where it is.
+        START,
+        /// It moves with the right or the bottom edge of the window.
+        END,
+        /// It gets wider or higher, so that its distance to both edges of the
+        /// window stays the same.
+        BOTH,
+    si
+
     /// Something drawn in a window that the user can act on. Extend it to
     /// make a widget of your own.
     ///
-    /// - x, y: its top left corner, in pixels from the window's
-    /// - width, height: its size, in pixels
+    /// Positions and sizes are in pixels. If the window's `scale` is 2, each of
+    /// those is two pixels of the picture wide and high.
+    ///
+    /// - x, y: its top left corner, from the window's
+    /// - width, height: its size
     class Widget(x: int public, y: int public, width: int public, height: int public) abstract open is
         /// Whether the user can act on it. A widget that isn't enabled is
         /// drawn in gray.
@@ -21,11 +36,18 @@ namespace Gui is
         /// form sets this.
         pressed: bool public
 
+        /// What happens to it when the user changes the size of the window.
+        /// Both start as `Fit.START`.
+        across: Fit public
+        down: Fit public
+
         /// Whether it can have the keyboard.
         takes_focus: bool => true
 
         init(..) is
             enabled = true
+            across = Fit.START
+            down = Fit.START
         si
 
         /// Draws it.
@@ -58,6 +80,9 @@ namespace Gui is
         /// The keyboard moved from it to another widget.
         leave() is si
 
+        /// Its width or height changed, because the size of the window did.
+        resized() is si
+
         /// Whether a position in the window is inside it.
         contains(x: int, y: int) -> bool =>
             x >= self.x /\ x < self.x + width /\ y >= self.y /\ y < self.y + height
@@ -69,6 +94,12 @@ namespace Gui is
             image.color(shade, shade, shade)
         si
 
+        /// Sets how thick lines are, in the units that positions are in. Use
+        /// this instead of `image.stroke`, which takes pixels of the picture.
+        thickness(image: IMAGE, width: double) is
+            image.stroke(width * scale_of(image))
+        si
+
         /// Draws a rectangle, positioned from its corner.
         box(image: IMAGE, left: int, top: int, width: int, height: int, stroke: double) is
             let x0 = double(x + left)
@@ -76,7 +107,7 @@ namespace Gui is
             let x1 = double(x + left + width - 1)
             let y1 = double(y + top + height - 1)
 
-            image.stroke(stroke)
+            thickness(image, stroke)
             image.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
         si
 
@@ -171,7 +202,7 @@ namespace Gui is
             box(image, 0, 4, 16, 16, if focused then 2.0 else 1.0 fi)
 
             if checked then
-                image.stroke(2.0)
+                thickness(image, 2.0)
                 image.line([
                     (double(x + 3), double(y + 12)),
                     (double(x + 7), double(y + 16)),
@@ -283,7 +314,7 @@ namespace Gui is
 
             let at = double(x + 7) + left
 
-            image.stroke(1.0)
+            thickness(image, 1.0)
             image.line(at, double(y + 6), at, double(y + height - 7))
         si
 

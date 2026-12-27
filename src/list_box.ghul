@@ -217,6 +217,10 @@ namespace Gui is
             fi
         si
 
+        resized() is
+            _first = clamp(_first, 0, _last_first)
+        si
+
         scroll(steps: int) is
             _first = clamp(_first + steps * _WHEEL, 0, _last_first)
         si

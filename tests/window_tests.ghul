@@ -32,3 +32,21 @@ open_window_uses_the_opener_that_it_is_given() is
 
     assert title =~ "Test" /\ window.width == 32 /\ window.height == 18
 si
+
+@test()
+an_opener_can_be_given_the_features() is
+    let asked: WindowFeature[] mut = []
+
+    open_windows_with((_: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] is
+        asked = features
+        return Ghul.Result.OK(SCRIPTED_WINDOW(width, height, [Event.CLOSE]))
+    si)
+
+    open_window("Test", 32, 18, [WindowFeature.SHARP, WindowFeature.RESIZABLE])!.dispose()
+    assert asked.count == 2
+
+    open_window("Test", 32, 18)!.dispose()
+    open_windows_with(null)
+
+    assert asked.count == 0
+si
