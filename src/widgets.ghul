@@ -31,8 +31,26 @@ namespace Gui is
         /// Draws it.
         draw(image: IMAGE)
 
-        /// The user clicked it, at a position measured from its corner.
+        /// The user pressed the left button on it, at a position measured
+        /// from its corner. `release` is always called later.
+        press(x: int, y: int) is si
+
+        /// The user moved the pointer after pressing the button on it. The
+        /// position is measured from its corner, and can be outside it.
+        drag(x: int, y: int) is si
+
+        /// The user let go of the button, inside it or outside.
+        release() is si
+
+        /// The user clicked it: pressed the button and let go of it again,
+        /// both inside it. The position is measured from its corner.
         click(x: int, y: int) is si
+
+        /// The user turned the mouse wheel over it.
+        ///
+        /// - steps: how far. Below zero is away from the user, which scrolls
+        ///   up
+        scroll(steps: int) is si
 
         /// The user pressed a key while it had the keyboard.
         key(key: IO.Key) is si

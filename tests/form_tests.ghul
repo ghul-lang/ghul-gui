@@ -248,3 +248,154 @@ a_long_monospaced_text_stays_inside_its_field() is
         od
     od
 si
+
+lines(count: int) -> string[] => 0..count |> map(i => "line {i}") |> ARRAY()
+
+// Runs a form that has only a list, with room for four lines.
+list_after(count: int, events: Event{}, chosen: LIST[int]) -> ListBox is
+    let form = Form(SCRIPTED_WINDOW(200, 120, events))
+    let result = form.add(ListBox(10, 10, 150, 100, lines(count), (index: int) is chosen.add(index) si))
+
+    form.run()
+
+    return result
+si
+
+@test()
+a_click_selects_a_line_and_a_double_click_chooses_it() is
+    let chosen = LIST[int]()
+
+    assert list_after(3, click(30, 40), chosen).selected == 1
+    assert chosen.count == 0
+
+    list_after(3, click(30, 40) ++ click(30, 40) ++ click(30, 40), chosen)
+
+    assert "{chosen}" =~ "[1]" else "chosen: {chosen}"
+si
+
+@test()
+clicks_on_two_lines_do_not_choose_either() is
+    let chosen = LIST[int]()
+
+    assert list_after(3, click(30, 40) ++ click(30, 65), chosen).selected == 2
+    assert chosen.count == 0
+si
+
+@test()
+a_click_below_the_last_line_does_not_change_a_list() is
+    let chosen = LIST[int]()
+
+    assert list_after(2, click(30, 40) ++ click(30, 90) ++ click(30, 90), chosen).selected == 1
+    assert chosen.count == 0
+si
+
+@test()
+the_arrow_keys_move_through_a_list_and_enter_chooses() is
+    let chosen = LIST[int]()
+    let tab = [key(IO.KeyCode.TAB)]
+    let after = (keys: IO.KeyCode[]) => list_after(10, tab ++ (keys |> map(k => key(k))), chosen).selected
+
+    assert after([IO.KeyCode.DOWN, IO.KeyCode.DOWN, IO.KeyCode.UP, IO.KeyCode.ENTER]) == 1
+    assert "{chosen}" =~ "[1]"
+    assert after([IO.KeyCode.UP]) == 0
+    assert after([IO.KeyCode.PAGE_DOWN]) == 4
+    assert after([IO.KeyCode.END, IO.KeyCode.DOWN]) == 9
+    assert after([IO.KeyCode.END, IO.KeyCode.PAGE_UP]) == 5
+    assert after([IO.KeyCode.END, IO.KeyCode.HOME]) == 0
+si
+
+@test()
+typing_a_character_selects_the_next_line_that_starts_with_it() is
+    let after = (letters: string) -> int is
+        let form = Form(SCRIPTED_WINDOW(200, 120, [key(IO.KeyCode.TAB)] ++ (letters |> map(c => letter(c)))))
+        let result = form.add(ListBox(10, 10, 150, 100, ["apple", "Beet", "", "bean", "corn"], (_: int) is si))
+
+        form.run()
+
+        return result.selected
+    si
+
+    assert after("b") == 1
+    assert after("bb") == 3
+    assert after("bbb") == 1
+    assert after("x") == 0
+si
+
+@test()
+the_wheel_scrolls_without_selecting() is
+    let down = Event.POINTER_DOWN(30, 20, 5)
+    let up = Event.POINTER_DOWN(30, 20, 4)
+    let after = (events: Event{}) => list_after(12, events ++ click(30, 20), LIST[int]()).selected
+
+    assert after([down]) == 3
+    assert after([down, down, down, down]) == 8
+    assert after([down, down, up]) == 3
+    assert after([up]) == 0
+    assert list_after(12, [down], LIST[int]()).selected == 0
+si
+
+@test()
+dragging_the_scroll_bar_scrolls() is
+    let to = (y: int) -> int is
+        let events: Event[] = [Event.POINTER_DOWN(150, 20, 1), Event.POINTER_MOVE(300, y), Event.POINTER_UP(300, y, 1)]
+
+        // The pointer moves after the button is let go of, which has no effect.
+        return list_after(12, events ++ [Event.POINTER_MOVE(150, 20)] ++ click(30, 20), LIST[int]()).selected
+    si
+
+    assert to(20) == 0
+    assert to(52) == 4
+    assert to(500) == 8
+    assert to(-500) == 0
+si
+
+@test()
+a_list_says_when_the_user_selects_another_line() is
+    let selected = LIST[int]()
+    let form = Form(SCRIPTED_WINDOW(200, 120, click(30, 40) ++ click(30, 40) ++ click(30, 65)))
+    let result = form.add(ListBox(10, 10, 150, 100, lines(5), (_: int) is si))
+
+    result.on_select = (index: int) is selected.add(index) si
+    result.selected = 4
+    form.run()
+
+    assert "{selected}" =~ "[2, 3]" else "selected: {selected}"
+si
+
+@test()
+new_lines_start_from_the_top() is
+    let result = list_after(12, [key(IO.KeyCode.TAB), key(IO.KeyCode.END)], LIST[int]())
+
+    result.items = ["only"]
+    assert result.selected == 0
+
+    result.items = []
+    assert result.selected == -1
+
+    result.selected = 3
+    assert result.selected == -1
+si
+
+@test()
+an_empty_list_ignores_the_user() is
+    let chosen = LIST[int]()
+    let events = click(30, 20) ++ click(30, 20) ++ [key(IO.KeyCode.ENTER), key(IO.KeyCode.DOWN), letter('a'), Event.POINTER_DOWN(30, 20, 5)]
+
+    assert list_after(0, events, chosen).selected == -1
+    assert chosen.count == 0
+si
+
+@test()
+a_line_that_is_too_long_stays_inside_its_list() is
+    let window = SCRIPTED_WINDOW(200, 120, [])
+    let form = Form(window)
+
+    form.add(ListBox(10, 10, 80, 100, ["a line that is far too long for the list"], (_: int) is si))
+    form.run()
+
+    for y in 14..34 do
+        for x in 84..88 do
+            assert window.frames[0].pixel(x, y).red > 200ub else "({x}, {y}) is drawn on"
+        od
+    od
+si
