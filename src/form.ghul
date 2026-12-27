@@ -54,7 +54,7 @@ namespace Gui is
         confirm(question: string) -> bool is
             draw()
 
-            let width = max(int(_image.text_width(Widget.LETTERS, question)) + 40, 220)
+            let width = max(int(SANS_FONT().width_of(_image, question)) + 40, 220)
             let height = 100
             let left = (_window.width - width) / 2
             let top = (_window.height - height) / 2

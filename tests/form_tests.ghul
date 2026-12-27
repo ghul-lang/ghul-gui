@@ -175,9 +175,33 @@ is_same(a: Raster.IMAGE, b: Raster.IMAGE) -> bool =>
     a.rgb() |> index() |> all(p => p.value == b.pixels[p.index])
 
 @test()
-the_stroke_font_is_the_default() is
-    assert is_same(drawn(null, "a -> b", []), drawn(STROKE_FONT(), "a -> b", []))
+fira_sans_is_the_default() is
+    assert is_same(drawn(null, "a -> b", []), drawn(SANS_FONT(), "a -> b", []))
+    assert !is_same(drawn(null, "a -> b", []), drawn(STROKE_FONT(), "a -> b", []))
     assert !is_same(drawn(null, "a -> b", []), drawn(MONOSPACED_FONT(), "a -> b", []))
+si
+
+@test()
+a_label_and_field_write_ghul_rasters_proportional_text() is
+    let image = drawn(null, "Order", [])
+    let expected = Raster.IMAGE(200, 80)
+
+    expected.sans_text(10.0, 28.0, 20, "Order")
+    expected.sans_text(16.0, 60.0, 20, "Order")
+
+    // The field's letters, without its box and the caret after them.
+    for (left, top, right, bottom) in [(10, 10, 80, 34), (13, 43, 57, 66)] do
+        for y in top..bottom do
+            for x in left..right do
+                assert image.pixel(x, y) =~ expected.pixel(x, y) else "({x}, {y}) is different"
+            od
+        od
+    od
+si
+
+@test()
+a_check_box_is_as_wide_as_its_text() is
+    assert CheckBox(0, 0, "Extra cheese").width == 24 + Raster.IMAGE(1, 1).sans_text_width(20, "Extra cheese")
 si
 
 @test()
