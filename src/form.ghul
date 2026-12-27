@@ -97,8 +97,16 @@ namespace Gui is
             when Event.CLOSE then
                 close()
             when down: Event.POINTER_DOWN then
-                if down.button == 1 then
-                    _press(down.x, down.y)
+                // Buttons 4 and 5 are the wheel.
+                case down.button
+                when 1 then _press(down.x, down.y)
+                when 4 then _scroll(down.x, down.y, -1)
+                when 5 then _scroll(down.x, down.y, 1)
+                else
+                esac
+            when move: Event.POINTER_MOVE then
+                if let widget = _pressed then
+                    widget.drag(move.x - widget.x, move.y - widget.y)
                 fi
             when up: Event.POINTER_UP then
                 if up.button == 1 then
@@ -116,6 +124,15 @@ namespace Gui is
                     _give_focus(widget)
                     widget.pressed = true
                     _pressed = widget
+                    widget.press(x - widget.x, y - widget.y)
+                fi
+            od
+        si
+
+        _scroll(x: int, y: int, steps: int) is
+            for widget in _widgets do
+                if widget.enabled /\ widget.contains(x, y) then
+                    widget.scroll(steps)
                 fi
             od
         si
@@ -124,6 +141,7 @@ namespace Gui is
             if let widget = _pressed then
                 _pressed = null
                 widget.pressed = false
+                widget.release()
 
                 if widget.enabled /\ widget.contains(x, y) then
                     widget.click(x - widget.x, y - widget.y)

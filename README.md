@@ -189,6 +189,7 @@ window or the program calls `close()`.
 | `Button(x, y, width, text, on_press)` | calls `on_press` when the user presses it |
 | `CheckBox(x, y, text, on_change)` | a box the user can tick, with its value in `checked` |
 | `TextField(x, y, width, text, accepts, on_change)` | a line of text the user can edit, with its value in `text` |
+| `ListBox(x, y, width, height, items, on_choose)` | a list of lines that the user can select one of, with its index in `selected` |
 
 `accepts` returns false for text that the field should refuse. You can leave out
 `accepts`, and you can leave out `on_change` if you leave out `accepts` too.
@@ -197,6 +198,19 @@ To run some code when the user finishes an edit, by pressing Enter or moving to
 another widget, assign the field's `on_finish`. To stop the user acting on a
 widget, set `enabled` to false. Tab moves the keyboard focus from one widget
 to the next.
+
+A `ListBox` calls `on_choose` with a line's index when the user double-clicks the
+line, or presses Enter while it is selected. To run some code when the user selects
+another line, assign its `on_select`. If the lines don't all fit, the list has a
+scroll bar, and the mouse wheel scrolls it too. To show other lines, assign `items`:
+
+```ghul
+let names = form.add(ListBox(20, 20, 200, 180, ["red", "green"], (index: int) is
+    write_line("you chose line {index}")
+si))
+
+names.items = ["circle", "square", "triangle"]
+```
 
 Widgets write their text in `SANS_FONT`, which is Fira Sans. A `Label` or a
 `TextField` can use a monospaced font instead, for code or for numbers that change

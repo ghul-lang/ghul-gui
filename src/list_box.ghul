@@ -1,0 +1,294 @@
+namespace Gui is
+    use default
+    use Raster.Anchor
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    /// A list of lines that the user can select one of. If they don't all
+    /// fit, it has a scroll bar, and the mouse wheel scrolls it too.
+    ///
+    /// The user selects a line with the pointer, with the arrow keys, or by
+    /// typing the character that it starts with.
+    ///
+    /// - on_choose: called with a line's index when the user double-clicks
+    ///   the line, or presses Enter while it is selected
+    class ListBox(
+        x: int, y: int, width: int, height: int, items: Collections.List[string], on_choose: (int) -> void
+    ): Widget is
+        /// The height of a line, in pixels.
+        ROW: int static => 24
+
+        /// The width of the scroll bar, in pixels.
+        BAR: int static => 14
+
+        // The longest time between the clicks of a double click, in
+        // milliseconds.
+        _DOUBLE_CLICK: long static => 500L
+
+        // How many lines the mouse wheel scrolls for each step.
+        _WHEEL: int static => 3
+
+        // The least height of the part of the scroll bar that moves.
+        _LEAST_THUMB: int static => 16
+
+        _items
+        _on_choose
+
+        _selected: int
+
+        // The index of the first line that is shown.
+        _first: int
+
+        // How far below the top of the moving part of the scroll bar the
+        // pointer holds it, or null if the pointer doesn't hold it.
+        _held: int?
+
+        // The line that was clicked last, and the time since then.
+        _clicked: int
+        _since_click: Time.Stopwatch
+
+        /// Called with a line's index when the user selects another line.
+        on_select: (int) -> void public
+
+        /// The font that the lines are written in.
+        font: Font public
+
+        super(x, y, width, height)
+
+        init(..) is
+            _selected = if items.count > 0 then 0 else -1 fi
+            _clicked = -1
+            _since_click = Time.Stopwatch.start_new()
+            on_select = (_: int) is si
+            font = SANS_FONT()
+        si
+
+        /// The lines. Assigning them selects the first one and scrolls to it,
+        /// and doesn't call `on_select`.
+        items: Collections.List[string] public => _items, = value is
+            _items = value
+            _selected = if value.count > 0 then 0 else -1 fi
+            _first = 0
+            _clicked = -1
+            _held = null
+        si
+
+        /// The index of the selected line, or -1 if there aren't any lines.
+        /// Assigning it scrolls to the line, and doesn't call `on_select`.
+        selected: int public => _selected, = value is
+            _selected = clamp(value, min(0, _items.count - 1), _items.count - 1)
+            _show_selected()
+        si
+
+        // How many whole lines there is room for.
+        _shown: int => max(1, (height - 4) / ROW)
+
+        _last_first: int => max(0, _items.count - _shown)
+
+        _has_bar: bool => _items.count > _shown
+
+        // Where the moving part of the scroll bar is, from the top of the
+        // widget.
+        _thumb: (top: int, height: int) =>
+            let
+                room = height - 4,
+                size = max(_LEAST_THUMB, room * _shown / _items.count)
+            in
+                (top = 2 + (room - size) * _first / _last_first, height = size)
+
+        draw(image: IMAGE) is
+            ink(image)
+            box(image, 0, 0, width, height, if focused then 2.0 else 1.0 fi)
+
+            let right = width - if _has_bar then BAR + 2 else 2 fi
+
+            for row in 0..min(_shown, _items.count - _first) do
+                let index = _first + row
+                let top = 2 + row * ROW
+
+                if index == _selected then
+                    if focused then
+                        image.color(190ub, 215ub, 245ub)
+                    else
+                        image.color(225ub, 225ub, 225ub)
+                    fi
+
+                    _fill(image, 2, top, right - 2, ROW)
+                    ink(image)
+                fi
+
+                font.write(
+                    image,
+                    double(x + 8),
+                    double(y + top + ROW / 2) + LETTERS / 2.0,
+                    _fitted(image, _items[index], double(right - 14)),
+                    Anchor.LEFT
+                )
+            od
+
+            if _has_bar then
+                let thumb = _thumb
+
+                image.color(235ub, 235ub, 235ub)
+                _fill(image, right, 2, BAR, height - 4)
+                image.color(150ub, 150ub, 150ub)
+                _fill(image, right + 2, thumb.top, BAR - 4, thumb.height)
+            fi
+        si
+
+        _fill(image: IMAGE, left: int, top: int, width: int, height: int) is
+            let x0 = double(x + left), y0 = double(y + top)
+            let x1 = x0 + width, y1 = y0 + height
+
+            image.fill([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+        si
+
+        // Returns the start of a line with three dots after it if all of it
+        // is wider than the room.
+        _fitted(image: IMAGE, line: string, room: double) -> string is
+            if font.width_of(image, line) <= room then
+                return line
+            fi
+
+            let fits mut = 0
+            let too_long mut = line.length
+
+            while too_long - fits > 1 do
+                let middle = (fits + too_long) / 2
+
+                if font.width_of(image, "{line.substring(0, middle)}...") <= room then
+                    fits = middle
+                else
+                    too_long = middle
+                fi
+            od
+
+            return "{line.substring(0, fits)}..."
+        si
+
+        press(x: int, y: int) is
+            if _has_bar /\ x >= width - BAR - 2 then
+                let thumb = _thumb
+
+                // A press beside the moving part takes hold of its middle.
+                _held =
+                    if y >= thumb.top /\ y < thumb.top + thumb.height then
+                        y - thumb.top
+                    else
+                        thumb.height / 2
+                    fi
+
+                drag(x, y)
+            elif let index = _index_at(y) then
+                _select(index)
+            fi
+        si
+
+        drag(x: int, y: int) is
+            if let held = _held /\ _has_bar then
+                let room = height - 4 - _thumb.height
+
+                // This rounds to the nearest line.
+                _first = clamp(((y - held - 2) * _last_first * 2 + room) / (room * 2), 0, _last_first)
+            fi
+        si
+
+        release() is
+            _held = null
+        si
+
+        click(x: int, y: int) is
+            let index = if _has_bar /\ x >= width - BAR - 2 then null else _index_at(y) fi
+
+            // Ignore a click that started on another line.
+            if !index? \/ index != _selected then
+                _clicked = -1
+                return
+            fi
+
+            let is_double = index == _clicked /\ _since_click.elapsed_milliseconds <= _DOUBLE_CLICK
+
+            // A third click doesn't make a second double click.
+            _clicked = if is_double then -1 else index fi
+            _since_click.restart()
+
+            if is_double then
+                _on_choose(index)
+            fi
+        si
+
+        scroll(steps: int) is
+            _first = clamp(_first + steps * _WHEEL, 0, _last_first)
+        si
+
+        key(key: IO.Key) is
+            if _items.count == 0 then
+                return
+            fi
+
+            case key.code
+            when KeyCode.UP then
+                _select(_selected - 1)
+            when KeyCode.DOWN then
+                _select(_selected + 1)
+            when KeyCode.PAGE_UP then
+                _select(_selected - _shown)
+            when KeyCode.PAGE_DOWN then
+                _select(_selected + _shown)
+            when KeyCode.HOME then
+                _select(0)
+            when KeyCode.END then
+                _select(_items.count - 1)
+            when KeyCode.ENTER then
+                _on_choose(_selected)
+            when KeyCode.CHARACTER then
+                if !key.control /\ !key.alt then
+                    _select_starting_with(key.character)
+                fi
+            else
+            esac
+        si
+
+        // Selects the next line that starts with a character, from the top
+        // again after the last one.
+        _select_starting_with(character: char) is
+            let wanted = character.to_lower()
+
+            for step in 1::_items.count do
+                let index = (_selected + step) % _items.count
+                let item = _items[index]
+
+                if item.length > 0 /\ item[0].to_lower() == wanted then
+                    _select(index)
+                    return
+                fi
+            od
+        si
+
+        _index_at(y: int) -> int? is
+            let row = (y - 2) / ROW
+
+            return
+                if y >= 2 /\ row < _shown /\ _first + row < _items.count then
+                    _first + row
+                else
+                    null
+                fi
+        si
+
+        // Selects a line because of what the user did.
+        _select(index: int) is
+            let before = _selected
+
+            selected = index
+
+            if _selected != before then
+                on_select(_selected)
+            fi
+        si
+
+        _show_selected() is
+            _first = clamp(_first, max(0, _selected - _shown + 1), max(0, _selected))
+        si
+    si
+si
