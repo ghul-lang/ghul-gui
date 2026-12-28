@@ -97,9 +97,7 @@ namespace Gui is
         /// The form's picture, as `run` shows it.
         draw() -> IMAGE is
             if let outer = _outer then
-                let behind = outer._image
-
-                _image = IMAGE.from_rgb(behind.width, behind.height, behind.rgb())
+                _image = outer._image.copy()
             else
                 _image.clear()
             fi

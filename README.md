@@ -62,10 +62,10 @@ form.run()
 `IO.Error.UNSUPPORTED`.
 
 - `present(image)` shows a `Raster.IMAGE` that is the same size as the window.
-  It copies the image, so you can draw the next frame on the same one.
-- `present(image, area)` shows only the pixels in a `Raster.AREA`. If a small part of
-  a large window has changed, this is quicker. After the window changes size, show the
-  whole image first.
+  It copies the image, so you can draw the next frame on the same one. That is also
+  the quickest way, because it then copies only the pixels that have changed.
+- `present(image, area)` shows only the pixels in a `Raster.AREA`. After the window
+  changes size, show the whole image first.
 - `next_event()` waits for an event. `next_event(wait_ms)` waits that long at
   most, and returns null if nothing happens. For an animation, call it with the
   time left until the next frame.

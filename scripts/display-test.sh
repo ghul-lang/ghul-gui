@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # Builds the examples and uses them on a virtual display. In greeter it makes
-# the window larger, checks that the name's field is wider, types a name, presses Greet, then Quit, then Yes. In triangle it checks the color
+# the window larger, checks that the name's field is wider, types a name, checks
+# that the field shows it,
+# shows, presses Greet, then Quit, then Yes. In triangle it checks the color
 # in the middle of the window, then presses Escape. Passes if each program
 # then exits by itself with status 0. Needs ghul, Xvfb, xdotool and
 # ImageMagick.
@@ -40,8 +42,21 @@ if [ "$(echo $side)" = "255 255 255" ]; then
     exit 1
 fi
 
+field() {
+    import -window "$window" -crop 60x14+100+23 -depth 8 rgb:- | sha256sum
+}
+
 click 200 30
+sleep 0.5
+empty=$(field)
 xdotool type World
+sleep 0.5
+
+if [ "$(field)" = "$empty" ]; then
+    echo "the field doesn't show what was typed"
+    exit 1
+fi
+
 click 70 110
 click 180 110
 click 165 128
