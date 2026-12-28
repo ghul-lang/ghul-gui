@@ -172,7 +172,7 @@ drawn(font: Font?, text: string, keys: Event{}) -> Raster.IMAGE is
 si
 
 is_same(a: Raster.IMAGE, b: Raster.IMAGE) -> bool =>
-    a.rgb() |> index() |> all(p => p.value == b.pixels[p.index])
+    a.pixels =~ b.pixels
 
 @test()
 fira_sans_is_the_default() is

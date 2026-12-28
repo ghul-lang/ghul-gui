@@ -385,6 +385,10 @@ namespace Gui is
         _pixels: uint ptr
         _image: word
 
+        // The image that `_pixels` is a copy of, except for what has changed
+        // since.
+        _shown: IMAGE?
+
         open(title: string, width: int, height: int, is_resizable: bool) -> Ghul.Result[Window, IO.Error] static =>
             _X11_BASE.connect(width, height) &|> _opened(title, width, height, is_resizable)
 
@@ -408,6 +412,7 @@ namespace Gui is
                 2, 0, _pixels, uint(width), uint(height), 32, 0
             )
 
+            _shown = null
             _fill_white()
         si
 
@@ -424,33 +429,59 @@ namespace Gui is
         si
 
         present(image: IMAGE) is
-            present(image, AREA(0, 0, width, height))
+            _check(image)
+
+            let changes = image.take_changes(self)
+
+            if (if let shown = _shown then shown == image else false fi) then
+                for area in changes do
+                    _copy(image, area)
+                od
+            else
+                _shown = image
+                _copy(image, AREA(0, 0, width, height))
+            fi
+
+            _X.flush(display)
         si
 
         present(image: IMAGE, area: AREA) is
-            if image.width != width \/ image.height != height then
-                throw Ghul.ArgumentException(
-                    "the window is {width} by {height}, and the image is {image.width} by {image.height}"
-                )
+            _check(image)
+
+            if !(if let shown = _shown then shown == image else false fi) then
+                _shown = null
             fi
 
             let part = area.within(width, height)
 
             if !part.is_empty then
-                image.copy_to(cast word(_pixels), width * 4, false, part)
-                _show(part)
+                _copy(image, part)
+                _X.flush(display)
             fi
+        si
+
+        _check(image: IMAGE) is
+            if image.width != width \/ image.height != height then
+                throw Ghul.ArgumentException(
+                    "the window is {width} by {height}, and the image is {image.width} by {image.height}"
+                )
+            fi
+        si
+
+        _copy(image: IMAGE, part: AREA) is
+            image.copy_to(cast word(_pixels), width * 4, false, part)
+            _show(part)
         si
 
         _show(part: AREA) is
             _X.put_image(
                 display, window, _gc, _image, part.left, part.top, part.left, part.top, uint(part.width), uint(part.height)
             )
-            _X.flush(display)
         si
 
         exposed() is
             _show(AREA(0, 0, width, height))
+            _X.flush(display)
         si
 
         release() is

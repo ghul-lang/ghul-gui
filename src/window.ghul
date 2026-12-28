@@ -30,11 +30,14 @@ namespace Gui is
 
         /// Shows an image, which has to be the size of the window. The image
         /// can be drawn on again straight away: what is shown is a copy.
+        ///
+        /// If it's the image that the window showed last, a window can copy
+        /// only the pixels that have changed, so draw each picture on the same
+        /// image rather than a new one.
         present(image: IMAGE)
 
         /// Shows an area of an image. The rest of the window keeps the picture
-        /// that it has, so this is quicker than showing all of a large image
-        /// when only a small part has changed.
+        /// that it has.
         ///
         /// Give it the whole picture, because a window can show more of it
         /// than the area. Any part of the area that isn't on the image is
@@ -132,7 +135,7 @@ namespace Gui is
         si
 
         present(image: IMAGE) is
-            frames.add(IMAGE.from_rgb(image.width, image.height, image.rgb()))
+            frames.add(image.copy())
         si
 
         /// Adds a copy of the last picture with the area changed, so a test can
@@ -143,7 +146,7 @@ namespace Gui is
                 return
             fi
 
-            let frame = IMAGE.from_rgb(image.width, image.height, frames[frames.count - 1].rgb())
+            let frame = frames[frames.count - 1].copy()
             let part = area.within(image.width, image.height)
 
             for y in part.top..part.top + part.height do
