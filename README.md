@@ -23,10 +23,10 @@ that the program can use the system's `libX11`:
     "targets": ["llvm"],
     "sources": ["*.ghul"],
     "dependencies": {
-        "ghul-runtime": { "version": ">=63.11.0" },
+        "ghul-runtime": { "version": ">=64.8.0" },
         "ghul-gui": {
             "git": "https://github.com/ghul-lang/ghul-gui",
-            "version": ">=0.1.0"
+            "version": "^2.0.0"
         }
     },
     "llvm": { "link-mode": "dynamic" }
@@ -122,7 +122,7 @@ its own, `ghul-gui-gl`, which includes the rest of `ghul-gui`. Name it in your
 "ghul-gui-gl": {
     "git": "https://github.com/ghul-lang/ghul-gui",
     "directory": "gl",
-    "version": ">=1.0.0"
+    "version": "^2.0.0"
 }
 ```
 
