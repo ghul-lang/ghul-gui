@@ -50,3 +50,61 @@ an_opener_can_be_given_the_features() is
 
     assert asked.count == 0
 si
+
+// A picture that is all one shade of red.
+picture(red: ubyte) -> Raster.IMAGE is
+    let image = Raster.IMAGE(8, 6)
+
+    image.clear(red, 0ub, 0ub)
+
+    return image
+si
+
+@test()
+presenting_an_area_leaves_the_rest_of_the_last_picture() is
+    let window = SCRIPTED_WINDOW(8, 6, [])
+
+    window.present(picture(10ub))
+    window.present(picture(20ub), Raster.AREA(6, 1, 5, 2))
+
+    let frame = window.frames[1]
+
+    assert window.frames.count == 2
+    assert frame.pixel(6, 1).red == 20ub /\ frame.pixel(7, 2).red == 20ub
+    assert frame.pixel(5, 1).red == 10ub /\ frame.pixel(6, 0).red == 10ub /\ frame.pixel(6, 3).red == 10ub
+si
+
+@test()
+presenting_an_area_first_shows_the_whole_picture() is
+    let window = SCRIPTED_WINDOW(8, 6, [])
+
+    window.present(picture(20ub), Raster.AREA(0, 0, 1, 1))
+
+    assert window.frames[0].pixel(7, 5).red == 20ub
+si
+
+// A window that only has what `Window` requires.
+class PLAIN_WINDOW: Window is
+    width: int => 8
+    height: int => 6
+    shown: int public
+
+    init() is si
+
+    present(image: Raster.IMAGE) is
+        shown = shown + 1
+    si
+
+    next_event() -> Event => Event.CLOSE
+    next_event(wait_ms: int) -> Event? => Event.CLOSE
+    dispose() is si
+si
+
+@test()
+a_window_without_partial_pictures_shows_the_whole_image() is
+    let window = PLAIN_WINDOW()
+
+    window.present(picture(20ub), Raster.AREA(0, 0, 1, 1))
+
+    assert window.shown == 1
+si

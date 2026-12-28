@@ -3,6 +3,7 @@
 
 namespace Gui is
     use default
+    use Raster.AREA
     use Raster.IMAGE
     use IO.KeyCode
 
@@ -423,23 +424,33 @@ namespace Gui is
         si
 
         present(image: IMAGE) is
+            present(image, AREA(0, 0, width, height))
+        si
+
+        present(image: IMAGE, area: AREA) is
             if image.width != width \/ image.height != height then
                 throw Ghul.ArgumentException(
                     "the window is {width} by {height}, and the image is {image.width} by {image.height}"
                 )
             fi
 
-            image.copy_to(cast word(_pixels), width * 4, false)
-            _show()
+            let part = area.within(width, height)
+
+            if !part.is_empty then
+                image.copy_to(cast word(_pixels), width * 4, false, part)
+                _show(part)
+            fi
         si
 
-        _show() is
-            _X.put_image(display, window, _gc, _image, 0, 0, 0, 0, uint(width), uint(height))
+        _show(part: AREA) is
+            _X.put_image(
+                display, window, _gc, _image, part.left, part.top, part.left, part.top, uint(part.width), uint(part.height)
+            )
             _X.flush(display)
         si
 
         exposed() is
-            _show()
+            _show(AREA(0, 0, width, height))
         si
 
         release() is

@@ -1,5 +1,6 @@
 namespace Gui is
     use Collections.LIST
+    use Raster.AREA
     use Raster.IMAGE
 
     /// What a window can do, if you ask for it when you open it. A system
@@ -30,6 +31,20 @@ namespace Gui is
         /// Shows an image, which has to be the size of the window. The image
         /// can be drawn on again straight away: what is shown is a copy.
         present(image: IMAGE)
+
+        /// Shows an area of an image. The rest of the window keeps the picture
+        /// that it has, so this is quicker than showing all of a large image
+        /// when only a small part has changed.
+        ///
+        /// Give it the whole picture, because a window can show more of it
+        /// than the area. Any part of the area that isn't on the image is
+        /// ignored. After `Event.RESIZED`, show the whole image first.
+        ///
+        /// - image: the picture, which has to be the size of the window
+        /// - area: the pixels that have changed since the last picture
+        present(image: IMAGE, area: AREA) is
+            present(image)
+        si
 
         /// Waits for the next event and takes it.
         next_event() -> Event
@@ -118,6 +133,28 @@ namespace Gui is
 
         present(image: IMAGE) is
             frames.add(IMAGE.from_rgb(image.width, image.height, image.rgb()))
+        si
+
+        /// Adds a copy of the last picture with the area changed, so a test can
+        /// find a change that the area leaves out.
+        present(image: IMAGE, area: AREA) is
+            if frames.count == 0 \/ frames[frames.count - 1].width != image.width \/ frames[frames.count - 1].height != image.height then
+                present(image)
+                return
+            fi
+
+            let frame = IMAGE.from_rgb(image.width, image.height, frames[frames.count - 1].rgb())
+            let part = area.within(image.width, image.height)
+
+            for y in part.top..part.top + part.height do
+                for x in part.left..part.left + part.width do
+                    let pixel = image.pixel(x, y)
+
+                    frame.set_pixel(x, y, pixel.red, pixel.green, pixel.blue)
+                od
+            od
+
+            frames.add(frame)
         si
 
         next_event() -> Event is
