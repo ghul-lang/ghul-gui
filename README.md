@@ -37,7 +37,7 @@ that the program can use the system's `libX11`:
 use default
 use Gui
 
-let window = use open_window("Greeter", 320, 180)!
+let window = use open_window("Greeter", 320, 180, [WindowFeature.SHARP])!
 let form = Form(window)
 
 form.add(Label(20, 20, "Your name"))
@@ -52,7 +52,8 @@ si))
 form.run()
 ```
 
-[examples/greeter](examples/greeter) is a longer version. To run it, run
+With [`WindowFeature.SHARP`](#windows), the text is sharp on a screen with a lot of
+pixels too. [examples/greeter](examples/greeter) is a longer version. To run it, run
 `ghul run` in that directory.
 
 ## windows
