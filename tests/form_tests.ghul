@@ -321,6 +321,50 @@ typing_a_character_selects_the_next_line_that_starts_with_it() is
     assert after("x") == 0
 si
 
+// Presses and lets go of button 4 or 5, as one step of the wheel does.
+wheel(button: int) -> Event{} =>
+    [Event.POINTER_DOWN(30, 20, button), Event.POINTER_UP(30, 20, button)]
+
+@test()
+the_waiting_steps_of_the_wheel_are_drawn_once() is
+    let steps = LIST[int]()
+    let turns = repeat(5, 6) |> flat_map(b => wheel(b))
+    let window = SCRIPTED_WINDOW(100, 100, turns ++ wheel(4) ++ [key(IO.KeyCode.TAB), key(IO.KeyCode.TAB)])
+    let form = Form(window)
+
+    form.add(SCROLLED(steps))
+    form.run()
+
+    assert steps =~ [1, 1, 1, 1, 1, 1, -1] else "the steps are {steps}"
+
+    // One before the wheel turns, one after it and the first key, and one
+    // after the second key.
+    assert window.frames.count == 3 else "{window.frames.count} frames"
+si
+
+@test()
+an_event_after_the_wheel_is_handled() is
+    let steps = LIST[int]()
+    let window = SCRIPTED_WINDOW(100, 100, wheel(5) ++ [Event.RESIZED(150, 120)] ++ wheel(5) ++ [Event.CLOSE, key(IO.KeyCode.TAB)])
+    let form = Form(window)
+
+    form.add(SCROLLED(steps))
+    form.run()
+
+    assert steps.count == 2
+    assert [(f.width, f.height) for f in window.frames] =~ [(100, 100), (150, 120)]
+    // The form stopped at CLOSE, and left the key.
+    assert isa Event.KEY_DOWN(window.next_event())
+si
+
+// Keeps the steps that it is given.
+class SCROLLED(steps: LIST[int]): Widget is
+    super(0, 0, 100, 100)
+
+    draw(image: Raster.IMAGE) is si
+    scroll(steps: int) is self.steps.add(steps) si
+si
+
 @test()
 the_wheel_scrolls_without_selecting() is
     let down = Event.POINTER_DOWN(30, 20, 5)

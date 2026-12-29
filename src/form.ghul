@@ -57,9 +57,45 @@ namespace Gui is
             while _is_open do
                 draw()
                 _window.present(_image)
-                _handle(_window.next_event())
+
+                let event = _window.next_event()
+
+                _handle(event)
+
+                if _is_wheel(event) then
+                    _handle_waiting()
+                fi
             od
         si
+
+        // Handles the wheel's events that are waiting, and the event after
+        // them, so that a fast turn of the wheel is drawn once and not once for
+        // each step.
+        _handle_waiting() is
+            while _is_open do
+                let event = _window.next_event(0)
+
+                if !event? then
+                    return
+                fi
+
+                _handle(event)
+
+                if !_is_wheel(event) then
+                    return
+                fi
+            od
+        si
+
+        _is_wheel(event: Event) -> bool =>
+            case event
+            when down: Event.POINTER_DOWN then _is_wheel(down.button)
+            when up: Event.POINTER_UP then _is_wheel(up.button)
+            else false
+            esac
+
+        // Buttons 4 and 5 are the wheel.
+        _is_wheel(button: int) -> bool => button == 4 \/ button == 5
 
         /// Makes `run` return. It doesn't close the window.
         close() is
@@ -120,7 +156,6 @@ namespace Gui is
             when Event.CLOSE then
                 close()
             when down: Event.POINTER_DOWN then
-                // Buttons 4 and 5 are the wheel.
                 case down.button
                 when 1 then _press(_units(down.x), _units(down.y))
                 when 4 then _scroll(_units(down.x), _units(down.y), -1)
