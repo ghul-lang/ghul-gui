@@ -1,0 +1,169 @@
+use default
+use Gui
+use Raster.Anchor
+use Raster.IMAGE
+use IO.KeyCode
+
+struct Swatch(name: string public, red: ubyte public, green: ubyte public, blue: ubyte public)
+
+/// Shows a chart until the user closes the window. This takes the window, so
+/// that a test can call it with a `SCRIPTED_WINDOW`.
+show_chart(window: Window) is
+    let form = Form(window)
+    let width = window.width / window.scale, height = window.height / window.scale
+
+    let chart = ColorChart(all_swatches())
+    let view = form.add(ScrollView(10, 10, width - 20, height - 54, chart))
+    let name = form.add(Label(12, height - 34, chart.selected_name))
+
+    view.across = Fit.BOTH
+    view.down = Fit.BOTH
+    name.down = Fit.END
+
+    chart.on_select = (top: int, bottom: int) is
+        view.show(top, bottom)
+        name.text = chart.selected_name
+    si
+
+    form.focus(view)
+    form.run()
+si
+
+/// Eight shades of each of twelve colors.
+all_swatches() -> Collections.List[Swatch] is
+    let names = [
+        "red", "orange", "yellow", "lime", "green", "jade",
+        "cyan", "azure", "blue", "violet", "magenta", "rose"
+    ]
+
+    return [shade_of(names[hue], hue, shade) for hue in 0..names.count for shade in 1::8]
+si
+
+/// - hue: 0 to 11, from red through green and blue
+/// - shade: 1 to 8, from dark to light
+shade_of(name: string, hue: int, shade: int) -> Swatch is
+    let light = shade / 9.0
+
+    part(offset: int) -> ubyte is
+        let at = (hue + offset) % 12
+        let strength = clamp(2.0 - abs(at - 6) / 2.0, 0.0, 1.0)
+
+        return ubyte(255.0 * (light + (strength - 0.5) * (1.0 - abs(2.0 * light - 1.0))))
+    si
+
+    return Swatch("{name} {shade}", part(6), part(2), part(10))
+si
+
+/// Where each swatch is, from the top left corner of the whole chart. This
+/// doesn't draw anything, so you can test it without a window.
+struct ChartLayout(count: int public, width: int public) is
+    CELL_WIDTH: int static => 90
+    CELL_HEIGHT: int static => 64
+
+    columns: int => max(1, width / CELL_WIDTH)
+    rows: int => (count + columns - 1) / columns
+
+    /// The height of the whole chart. Only part of it is visible at a time.
+    height: int => rows * CELL_HEIGHT
+
+    place(index: int) -> (left: int, top: int) =>
+        (left = index % columns * CELL_WIDTH, top = index / columns * CELL_HEIGHT)
+
+    /// The swatch at a position, or null if there isn't one there.
+    index_at(x: int, y: int) -> int? is
+        let column = x / CELL_WIDTH
+        let index = y / CELL_HEIGHT * columns + column
+
+        return if x >= 0 /\ y >= 0 /\ column < columns /\ index < count then index else null fi
+    si
+si
+
+/// What the view shows. The view scrolls it, so all the positions here are in
+/// the whole chart.
+class ColorChart(swatches: Collections.List[Swatch]): ScrollContent is
+    _swatches
+    _layout: ChartLayout
+    _selected: int
+
+    /// Called when the user selects another swatch, with the top and the bottom
+    /// of its row.
+    on_select: (int, int) -> void public
+
+    init(..) is
+        _layout = ChartLayout(swatches.count, 0)
+        on_select = (_: int, _: int) is si
+    si
+
+    selected_name: string => _swatches[_selected].name
+
+    // The window has a new width. The swatch that was at the top left can be in
+    // another row now, so return where that is.
+    arrange(image: IMAGE, width: int, top: int) -> (height: int, top: int) is
+        let first = top / ChartLayout.CELL_HEIGHT * _layout.columns
+        let below = top % ChartLayout.CELL_HEIGHT
+
+        _layout = ChartLayout(_swatches.count, width)
+
+        return (height = _layout.height, top = _layout.place(first).top + below)
+    si
+
+    // Draw only the rows that the user can see, or see a part of.
+    draw(image: IMAGE, top: int, bottom: int) is
+        let first = top / ChartLayout.CELL_HEIGHT * _layout.columns
+        let end = ((bottom - 1) / ChartLayout.CELL_HEIGHT + 1) * _layout.columns
+
+        for index in first..min(end, _swatches.count) do
+            _draw_swatch(image, index)
+        od
+    si
+
+    _draw_swatch(image: IMAGE, index: int) is
+        let swatch = _swatches[index]
+        let place = _layout.place(index)
+        let left = double(place.left + 6), top = double(place.top + 6)
+        let right = left + ChartLayout.CELL_WIDTH - 12, bottom = top + 30
+
+        image.color(swatch.red, swatch.green, swatch.blue)
+        image.fill([(left, top), (right, top), (right, bottom), (left, bottom)])
+        image.color(0ub, 0ub, 0ub)
+
+        if index == _selected then
+            // The width of a line is in pixels, so make it larger for a window
+            // whose scale is 2.
+            image.stroke(3.0 * scale_of(image))
+            image.line([(left, top), (right, top), (right, bottom), (left, bottom), (left, top)])
+        fi
+
+        // A font makes its letters larger by itself, so that they are sharp.
+        let font = SANS_FONT()
+
+        font.write(image, left, bottom + 7.0 + font.capital_height, swatch.name, Anchor.LEFT)
+    si
+
+    press(x: int, y: int) is
+        if let index = _layout.index_at(x, y) then
+            _select(index)
+        fi
+    si
+
+    // The view scrolls with the keys that this doesn't use, such as Page Down.
+    key(key: IO.Key) -> bool is
+        case key.code
+        when KeyCode.LEFT then _select(_selected - 1)
+        when KeyCode.RIGHT then _select(_selected + 1)
+        when KeyCode.UP then _select(_selected - _layout.columns)
+        when KeyCode.DOWN then _select(_selected + _layout.columns)
+        else return false
+        esac
+
+        return true
+    si
+
+    _select(index: int) is
+        _selected = clamp(index, 0, _swatches.count - 1)
+
+        let top = _layout.place(_selected).top
+
+        on_select(top, top + ChartLayout.CELL_HEIGHT)
+    si
+si

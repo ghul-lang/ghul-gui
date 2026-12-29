@@ -73,8 +73,14 @@ pixels too. [examples/greeter](examples/greeter) is a longer version. To run it,
 - `dispose()` closes the window. `use` calls it for you.
 
 An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
-`POINTER_UP`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
+`POINTER_UP`, `SCROLL`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
+
+When the user turns the mouse wheel, you get a `POINTER_DOWN` and a `POINTER_UP` with
+button 4 or 5 for each step. Some systems can measure smaller movements, such as those
+of a trackpad. To get a `SCROLL` event for those instead, assign true to the window's
+`takes_scroll`. The event has the distance in `parts`: `WHEEL_STEP` parts, which is
+120, are one step. An X11 window always sends buttons 4 and 5, so handle those too.
 
 To ask for a window that can do more, add a list of features:
 
@@ -100,7 +106,7 @@ something new to show. The system doesn't scale it, so you can leave out details
 are too small to see. You get a `MINIMIZED` event when the user can only see the
 thumbnail, and `RESTORED` when they can see the window again.
 
-A `Form` does what `RESIZABLE` and `SHARP` need for you.
+A `Form` does what `RESIZABLE`, `SHARP` and `takes_scroll` need for you.
 
 ## on another system
 
@@ -223,6 +229,7 @@ window or the program calls `close()`.
 | `CheckBox(x, y, text, on_change)` | a box the user can tick, with its value in `checked` |
 | `TextField(x, y, width, text, accepts, on_change)` | a line of text the user can edit, with its value in `text` |
 | `ListBox(x, y, width, height, items, on_choose)` | a list of lines that the user can select one of, with its index in `selected` |
+| `ScrollView(x, y, width, height, content)` | shows a part of something taller than itself, which the user can scroll |
 
 `accepts` returns false for text that the field should refuse. You can leave out
 `accepts`, and you can leave out `on_change` if you leave out `accepts` too.
@@ -263,24 +270,87 @@ let total = form.add(Label(20, 60, "total -> 12"))
 total.font = MONOSPACED_FONT()
 ```
 
-`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. Both fonts
-have the printable ASCII characters, and draw any other as an empty box.
-`SANS_FONT(Raster.Weight.MEDIUM)` is slightly thicker. `STROKE_FONT` is drawn with
-thin lines. To use a font of your own, write a class that implements `Font`.
+`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. `ITALIC_FONT`
+is Fira Sans Italic, and `STROKE_FONT` is drawn with thin lines. To use a font of
+your own, write a class that implements `Font`.
+
+`SANS_FONT(Raster.Weight.MEDIUM)` is slightly thicker, and `Raster.Weight.BOLD` is
+thicker again. After the weight, you can give the distance between lines of text.
+If you don't, it is the window's `text_height`, which is usually 20. Use a larger font for a heading in a widget of your own:
+
+```ghul
+SANS_FONT(Raster.Weight.BOLD, 32).write(image, 10.0, 30.0, "Orders", Raster.Anchor.LEFT)
+```
+
+`MONOSPACED_FONT` takes a weight and a distance too, but can't be `Weight.MEDIUM`. The
+fonts have ASCII, accented Latin letters, punctuation and arrows. They draw any
+other character as an empty box.
 
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
 
 To make a widget of your own, extend `Widget`. To draw lines, set their width with
 `thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
-wide if the window's `scale` is 2.
+wide if the window's `scale` is 2. To handle the mouse wheel, override `scroll(steps)`,
+or `scroll_by(parts)` if your widget can scroll by less than a step.
+
+### scrolling
+
+To show a long text, a chart or anything else that is taller than its place in the
+window, write a class that implements `ScrollContent`, and give it to a `ScrollView`.
+The user can then scroll it with the mouse wheel, a trackpad, the keyboard or a
+scroll bar:
+
+```ghul
+class Lines(lines: Collections.List[string]): ScrollContent is
+    _lines
+
+    arrange(image: IMAGE, width: int, top: int) -> (height: int, top: int) =>
+        (height = _lines.count * 24, top = top)
+
+    draw(image: IMAGE, top: int, bottom: int) is
+        image.color(0ub, 0ub, 0ub)
+
+        for i in top / 24..min(bottom / 24 + 1, _lines.count) do
+            SANS_FONT().write(image, 8.0, i * 24 + 17.0, _lines[i], Raster.Anchor.LEFT)
+        od
+    si
+si
+
+let view = form.add(ScrollView(10, 10, 300, 200, Lines(names)))
+```
+
+- `arrange` returns the height of the content for a width. The view calls it again
+  when its width changes. If your content then moves up or down, as wrapped text does,
+  also return the new position of what was at `top`.
+- `draw` draws the content from `top` to `bottom`. Leave out what is above or below
+  that, so that a long text scrolls smoothly. The view cuts off a line that is only
+  partly in it.
+- `press`, `drag`, `release`, `click` and `key` handle the mouse and the keyboard.
+  You can leave them out.
+
+All these positions are in the content, from its top left corner, however far the user
+has scrolled.
+
+To scroll from your program, assign `view.top`, or call `view.show(top, bottom)` to
+scroll just far enough to show a part. Call `view.update()` after you change the
+content.
+
+[examples/colors](examples/colors) shows a chart of colors that has more columns when
+the user makes the window wider. Its tests are in
+[tests/color_chart_tests.ghul](tests/color_chart_tests.ghul).
 
 ## testing a program
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
 display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`, and each thumbnail in `thumbnails`. To test with a larger scale, assign its `scale`. Write your program as a function that takes a `Window`,
-and a test can call it with one of these.
+your program shows it in `frames`, and each thumbnail in `thumbnails`. To test
+with a larger scale, assign its `scale`. To test with another size of text, assign
+its `text_height`. Write your program as a function that takes a `Window`, and a
+test can call it with one of these.
+
+A form draws once for several steps of the wheel, so `frames` only has the
+picture after the last step if you add another event after it, such as a `POINTER_MOVE`.
 
 It also compiles for wasm. On wasm, `open_window` always returns
 `IO.Error.UNSUPPORTED`. Under Node.js, `open_gl_window` returns it too.
@@ -294,11 +364,10 @@ Node.js 22 or later.
 
 ## license
 
-`ghul-gui` is under the [MIT license](LICENSE). Fira Sans, which widgets use, and
-Fira Code, which `MONOSPACED_FONT` uses, are under the SIL Open Font License,
-Version 1.1. They come from ghul-raster. If you distribute a program that uses
+`ghul-gui` is under the [MIT license](LICENSE). Widgets use Fira
+Sans, and `MONOSPACED_FONT` and a few characters of `SANS_FONT` use Fira Code. Both
+fonts are under the SIL Open Font License, Version 1.1. They come from ghul-raster. If you distribute a program that uses
 widgets, include
-[Fira Sans's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-sans-OFL.txt).
-If it uses `MONOSPACED_FONT`, include
-[Fira Code's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt)
-too.
+[Fira Sans's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-sans-OFL.txt)
+and
+[Fira Code's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt).

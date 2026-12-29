@@ -1,4 +1,8 @@
 namespace Gui is
+    /// How many parts of `Event.SCROLL` are one step of an ordinary mouse
+    /// wheel.
+    WHEEL_STEP: int => 120
+
     /// Something that happened to a window. Positions are in pixels, from
     /// the top left corner of the window's picture.
     union Event is
@@ -10,10 +14,18 @@ namespace Gui is
         POINTER_MOVE(x: int, y: int)
         /// A pointer button was pressed: 1 is the left button, 2 the middle
         /// and 3 the right. Turning the mouse wheel presses button 4 for each
-        /// step away from the user, and button 5 for each step towards them.
+        /// step away from the user, and button 5 for each step towards them,
+        /// unless the window sends `SCROLL`.
         POINTER_DOWN(x: int, y: int, button: int)
         /// A pointer button was let go.
         POINTER_UP(x: int, y: int, button: int)
+        /// The user turned the mouse wheel, or moved two fingers on a
+        /// trackpad. A window only sends this if its `takes_scroll` is true and
+        /// the system can measure less than a step.
+        ///
+        /// - parts: how far. `WHEEL_STEP` parts are one step of an ordinary wheel.
+        ///   Below zero is away from the user, which scrolls up
+        SCROLL(x: int, y: int, parts: int)
         /// The user changed the size of a window that is `RESIZABLE`. The size
         /// is in pixels, and the window's `width` and `height` have it when you
         /// take this event. The window shows the old picture until you give

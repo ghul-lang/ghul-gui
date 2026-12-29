@@ -200,6 +200,64 @@ a_label_and_field_write_ghul_rasters_proportional_text() is
 si
 
 @test()
+a_font_has_a_weight_and_a_height() is
+    for scale in [1, 2] do
+        let image = Raster.IMAGE(200 * scale, 80 * scale)
+        let expected = Raster.IMAGE(200 * scale, 80 * scale)
+
+        if scale == 2 then
+            image.view(0.0, 80.0, 200.0, 0.0)
+            expected.view(0.0, 80.0, 200.0, 0.0)
+        fi
+
+        let left = Raster.Anchor.LEFT
+
+        SANS_FONT(Raster.Weight.BOLD, 32).write(image, 5.0, 25.0, "Heading", left)
+        ITALIC_FONT().write(image, 5.0, 50.0, "italic", left)
+        MONOSPACED_FONT(Raster.Weight.BOLD, 16).write(image, 5.0, 75.0, "->", left)
+
+        expected.sans_text(5.0, 25.0, 32 * scale, "Heading", left, Raster.Weight.BOLD)
+        expected.italic_text(5.0, 50.0, 20 * scale, "italic")
+        expected.mono_text(5.0, 75.0, 16 * scale, "->", left, Raster.Ligatures.USUAL, Raster.Weight.BOLD)
+
+        assert scale_of(image) == scale
+        assert is_same(image, expected) else "different at scale {scale}"
+        assert SANS_FONT(Raster.Weight.BOLD, 32).width_of(image, "ab") ==
+            double(image.sans_text_width(32 * scale, "ab", Raster.Weight.BOLD)) / scale
+    od
+si
+
+@test()
+a_window_chooses_the_usual_height_of_text() is
+    let window = SCRIPTED_WINDOW(200, 80, [])
+
+    window.text_height = 16
+
+    let form = Form(window)
+
+    form.add(Label(10, 10, "Order"))
+
+    let image = form.draw()
+    let expected = Raster.IMAGE(200, 80)
+
+    // The capital letters are in the middle of the label, which is 24 high.
+    expected.sans_text(10.0, 22.0 + 4.4, 16, "Order")
+
+    for y in 10..34 do
+        for x in 10..80 do
+            assert image.pixel(x, y) =~ expected.pixel(x, y) else "({x}, {y}) is different"
+        od
+    od
+
+    assert SANS_FONT().height == 16 /\ MONOSPACED_FONT().height == 16
+    assert SANS_FONT(Raster.Weight.BOLD, 32).height == 32
+
+    // The next window has the usual height again.
+    let _ = Form(SCRIPTED_WINDOW(200, 80, []))
+    assert SANS_FONT().height == 20
+si
+
+@test()
 a_check_box_is_as_wide_as_its_text() is
     assert CheckBox(0, 0, "Extra cheese").width == 24 + Raster.IMAGE(1, 1).sans_text_width(20, "Extra cheese")
 si
@@ -355,6 +413,46 @@ an_event_after_the_wheel_is_handled() is
     assert [(f.width, f.height) for f in window.frames] =~ [(100, 100), (150, 120)]
     // The form stopped at CLOSE, and left the key.
     assert isa Event.KEY_DOWN(window.next_event())
+si
+
+@test()
+less_than_a_step_scrolls_a_list_by_a_line() is
+    // Clicks the first line that is shown after the wheel has turned.
+    let after = (parts: int[]) =>
+        list_after(12, (parts |> map(p => Event.SCROLL(30, 20, p))) ++ click(30, 20), LIST[int]()).selected
+
+    assert after([39]) == 0
+    assert after([40]) == 1
+    assert after([39, 1]) == 1
+    assert after([15, 15, 15]) == 1
+    assert after([WHEEL_STEP]) == 3
+    assert after([120, -39]) == 3
+    assert after([120, -40]) == 2
+    assert after([119, -40]) == 1
+    assert after([-500]) == 0
+si
+
+@test()
+a_widget_that_only_knows_steps_gets_whole_ones() is
+    let steps = LIST[int]()
+    let turns: Event{} = [60, 59, 1, 240, -119, -1, 119, -120] |> map(p => Event.SCROLL(30, 20, p))
+    let window = SCRIPTED_WINDOW(100, 100, turns)
+    let form = Form(window)
+
+    form.add(SCROLLED(steps))
+    form.run()
+
+    assert steps =~ [1, 2, -1, -1] else "the steps are {steps}"
+    assert window.frames.count == 1 else "{window.frames.count} frames"
+si
+
+@test()
+a_form_asks_the_window_for_scroll_events() is
+    let window = SCRIPTED_WINDOW(100, 100, [])
+
+    assert !window.takes_scroll
+    Form(window).run()
+    assert window.takes_scroll
 si
 
 // Keeps the steps that it is given.

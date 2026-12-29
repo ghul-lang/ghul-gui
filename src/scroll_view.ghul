@@ -1,0 +1,225 @@
+namespace Gui is
+    use default
+    use Raster.AREA
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    /// What a `ScrollView` shows, such as a long text or a chart.
+    ///
+    /// Positions are measured from the content's top left corner, however far
+    /// the user has scrolled. They are in the same units as a widget's.
+    trait ScrollContent open is
+        /// Arranges the content for a width. The view calls this before it draws
+        /// the content for the first time, when the width changes, and when you
+        /// call `ScrollView.update`.
+        ///
+        /// - image: to measure text with, as in `font.width_of(image, text)`.
+        ///   Don't draw on it
+        /// - width: how wide the content can be, without the scroll bar
+        /// - top: the position that is at the top of the view now, as the content
+        ///   was arranged last time
+        ///
+        /// Returns the height of the content, and the new position of what was at
+        /// `top`. The view keeps that position at the top.
+        arrange(image: IMAGE, width: int, top: int) -> (height: int, top: int)
+
+        /// Draws the content from `top` to `bottom`. The view calls this for
+        /// every frame of the window, so leave out what is above or below that
+        /// part. You can draw a line or a shape that is only partly in it,
+        /// because the view cuts off the rest.
+        draw(image: IMAGE, top: int, bottom: int)
+
+        /// The user pressed the left button on the content. The view always
+        /// calls `release` later.
+        press(x: int, y: int) is si
+
+        /// The user moved the pointer after pressing the button on the content.
+        /// The position can be outside the part that is visible.
+        drag(x: int, y: int) is si
+
+        /// The user let go of the button, inside the view or outside.
+        release() is si
+
+        /// The user clicked: pressed the button on the content and let go of it
+        /// again, both inside the view.
+        click(x: int, y: int) is si
+
+        /// The user pressed a key. Return true if the content used it. If you
+        /// return false, the view scrolls with the up and down arrow keys, Page
+        /// Up, Page Down, Home and End.
+        key(key: IO.Key) -> bool => false
+    si
+
+    /// A widget that shows a part of something taller than itself. The user
+    /// scrolls it with the mouse wheel, a trackpad, the keyboard or a scroll bar.
+    ///
+    /// - content: what it shows
+    class ScrollView(x: int, y: int, width: int, height: int, content: ScrollContent): Widget is
+        // How many pixels each step of the wheel scrolls, and each press of an
+        // arrow key.
+        _WHEEL: int static => 60
+        _ARROW: int static => 24
+
+        _content
+
+        // The image that the view was last drawn on, to measure text with.
+        _image: IMAGE?
+
+        _content_height: int
+        _bar: _SCROLL_BAR
+
+        // Whether the pointer's button went down on the content.
+        _is_on_content: bool
+
+        super(x, y, width, height)
+
+        init(..) is
+            _bar = _SCROLL_BAR()
+        si
+
+        /// The position in the content that is at the top of the view. Assign it
+        /// to scroll there. If that is too far, the view scrolls to the end.
+        top: int public => _bar.position, = value is
+            if _image? then
+                _bar.scroll_to(value, _extent)
+            else
+                // The view limits it once it knows the content's height.
+                _bar.position = value
+            fi
+        si
+
+        /// Scrolls just far enough to show the content from `top` to `bottom`.
+        /// If the view isn't high enough for that, it shows the start of it.
+        show(top: int, bottom: int) is
+            self.top = clamp(self.top, min(bottom - _shown, top), top)
+        si
+
+        /// Arranges the content again. Call this when the content has changed.
+        update() is
+            // Before the view is drawn for the first time, it can't measure text.
+            if let image = _image then
+                _arrange(image)
+            fi
+        si
+
+        // How much of the content there is room for.
+        _shown: int => max(1, height - _SCROLL_BAR.EDGE * 2)
+
+        // The width that the content can use is the same with and without the
+        // bar, so that a text isn't arranged again when the bar appears.
+        _room: int => max(1, width - _SCROLL_BAR.EDGE * 2 - _SCROLL_BAR.WIDTH)
+
+        _extent: _EXTENT => _EXTENT(_content_height, _shown, height)
+
+        _arrange(image: IMAGE) is
+            let result = _content.arrange(image, _room, top)
+
+            _image = image
+            _content_height = result.height
+            top = result.top
+        si
+
+        draw(image: IMAGE) is
+            if _image? then
+                _image = image
+            else
+                _arrange(image)
+            fi
+
+            _draw_content(image)
+            _bar.draw(image, self, _extent)
+            ink(image)
+            box(image, 0, 0, width, height, if focused then 2.0 else 1.0 fi)
+        si
+
+        // Gives the image a view that has the content's positions, and draws the
+        // visible part.
+        _draw_content(image: IMAGE) is
+            let scale = scale_of(image)
+            let before = image.bounds
+            let left = x + _SCROLL_BAR.EDGE, start = y + _SCROLL_BAR.EDGE
+            let first_x = -double(left), first_y = double(top - start)
+
+            image.view(
+                first_x, first_y + double(image.height) / scale,
+                first_x + double(image.width) / scale, first_y
+            )
+
+            try
+                image.clip(
+                    AREA(left * scale, start * scale, _room * scale, _shown * scale),
+                    () => _content.draw(image, top, min(top + _shown, _content_height))
+                )
+            finally
+                image.view(before.left, before.bottom, before.right, before.top)
+            yrt
+        si
+
+        resized() is
+            update()
+        si
+
+        scroll(steps: int) is
+            top = top + steps * _WHEEL
+        si
+
+        scroll_by(parts: int) is
+            top = top + take_parts(parts * _WHEEL, WHEEL_STEP)
+        si
+
+        press(x: int, y: int) is
+            _is_on_content = !_bar.contains(x, self, _extent)
+
+            if _is_on_content then
+                _content.press(_content_x(x), _content_y(y))
+            else
+                _bar.press(y, _extent)
+            fi
+        si
+
+        drag(x: int, y: int) is
+            if _is_on_content then
+                _content.drag(_content_x(x), _content_y(y))
+            else
+                _bar.drag(y, _extent)
+            fi
+        si
+
+        release() is
+            _bar.release()
+
+            if _is_on_content then
+                _content.release()
+            fi
+        si
+
+        // The form calls this after `release`.
+        click(x: int, y: int) is
+            if _is_on_content /\ !_bar.contains(x, self, _extent) then
+                _content.click(_content_x(x), _content_y(y))
+            fi
+        si
+
+        _content_x(x: int) -> int => x - _SCROLL_BAR.EDGE
+        _content_y(y: int) -> int => y - _SCROLL_BAR.EDGE + top
+
+        key(key: IO.Key) is
+            if _content.key(key) then
+                return
+            fi
+
+            // A part of the last page stays visible.
+            let page = max(1, _shown - _ARROW)
+
+            case key.code
+            when KeyCode.UP then top = top - _ARROW
+            when KeyCode.DOWN then top = top + _ARROW
+            when KeyCode.PAGE_UP then top = top - page
+            when KeyCode.PAGE_DOWN then top = top + page
+            when KeyCode.HOME then top = 0
+            when KeyCode.END then top = _extent.last
+            else
+            esac
+        si
+    si
+si
