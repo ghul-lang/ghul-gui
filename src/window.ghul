@@ -77,6 +77,28 @@ namespace Gui is
         ///   `Event.THUMBNAIL` had
         present_thumbnail(image: IMAGE) is si
 
+        /// Puts text on the clipboard, in place of what is there. Returns null,
+        /// or why it can't. Call this when the user presses a key or a button:
+        /// a system can refuse it for a window that doesn't have the keyboard.
+        ///
+        /// With X11, the clipboard loses the text when the window closes, unless
+        /// the desktop has a clipboard manager. If the system doesn't have a
+        /// clipboard, only this program can paste the text.
+        copy(text: string) -> IO.Error? is
+            _own_clipboard = text
+
+            return null
+        si
+
+        /// Returns the text that is on the clipboard, which is empty if there
+        /// isn't any, or why it can't be read. Call this when the user presses a
+        /// key or a button, as you do `copy`.
+        ///
+        /// With X11, the text comes from the program that copied it. This waits
+        /// for that, and returns an error if the program doesn't reply for two
+        /// seconds.
+        paste() -> Ghul.Result[string, IO.Error] => Ghul.Result.OK(_own_clipboard ?? "")
+
         /// Waits for the next event and takes it.
         next_event() -> Event
 
@@ -86,6 +108,9 @@ namespace Gui is
         /// - wait_ms: how long to wait, in milliseconds. Zero doesn't wait
         next_event(wait_ms: int) -> Event?
     si
+
+    // The clipboard of windows that don't have the system's.
+    _own_clipboard: string?
 
     /// Opens a window.
     ///
@@ -161,6 +186,14 @@ namespace Gui is
         /// the program uses the window.
         text_height: int public
 
+        /// The window's clipboard. A test can assign it for the program to
+        /// paste, and read what the program copied.
+        clipboard: string public
+
+        /// If you assign this, the window refuses to copy and paste, and gives
+        /// this as the reason.
+        clipboard_error: IO.Error? public
+
         /// A copy of each picture shown, in order.
         frames: LIST[IMAGE]
 
@@ -173,7 +206,19 @@ namespace Gui is
             thumbnails = LIST[IMAGE]()
             scale = 1
             text_height = 20
+            clipboard = ""
         si
+
+        copy(text: string) -> IO.Error? is
+            if !clipboard_error? then
+                clipboard = text
+            fi
+
+            return clipboard_error
+        si
+
+        paste() -> Ghul.Result[string, IO.Error] =>
+            if let error = clipboard_error then Ghul.Result.ERROR(error) else Ghul.Result.OK(clipboard) fi
 
         present(image: IMAGE) is
             frames.add(image.copy())

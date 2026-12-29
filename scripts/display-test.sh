@@ -2,21 +2,22 @@
 
 # Builds the examples and uses them on a virtual display. In greeter it makes
 # the window larger, checks that the name's field is wider, types a name, checks
-# that the field shows it,
-# shows, presses Greet, then Quit, then Yes. In triangle it checks the color
-# in the middle of the window, then presses Escape. Passes if each program
-# then exits by itself with status 0. Needs ghul, Xvfb, xdotool and
-# ImageMagick.
+# that the field shows it, copies and pastes, presses Greet, then Quit, then Yes.
+# In triangle it checks the color in the middle of the window, then presses
+# Escape. Passes if each program then exits by itself with status 0. Needs ghul,
+# Xvfb, xdotool and ImageMagick, and uses xclip if it is installed.
 
 set -euo pipefail
 
 cd "$(dirname "$0")/../examples"
 (cd greeter && ghul build --target llvm)
 (cd triangle && ghul build --target llvm)
+(cd ../tests/clipboard && ghul build)
+long=$(mktemp)
 
 exec 3< <(exec Xvfb -displayfd 1 -screen 0 640x480x24 2>/dev/null)
 xvfb=$!
-trap 'kill $xvfb 2>/dev/null || true' EXIT
+trap 'kill $xvfb 2>/dev/null || true; rm -f "$long"' EXIT
 read -r number <&3
 export DISPLAY=":$number"
 
@@ -56,6 +57,43 @@ if [ "$(field)" = "$empty" ]; then
     echo "the field doesn't show what was typed"
     exit 1
 fi
+
+# Another program gets what the field copies.
+xdotool key ctrl+a ctrl+c
+sleep 0.3
+timeout 20 ../tests/clipboard/out/native/clipboard-test paste World
+
+# The field gets what another program copies.
+timeout 60 ../tests/clipboard/out/native/clipboard-test copy again &
+copier=$!
+timeout 10 xdotool search --sync --onlyvisible --name '^Copy$' > /dev/null
+xdotool windowfocus --sync "$window"
+xdotool key ctrl+a ctrl+v
+sleep 0.5
+xdotool key ctrl+a ctrl+c
+sleep 0.5
+kill "$copier"
+wait "$copier" || true
+timeout 20 ../tests/clipboard/out/native/clipboard-test paste again
+
+# A long text goes from one program to another in parts.
+timeout 60 ../tests/clipboard/out/native/clipboard-test copy long &
+copier=$!
+timeout 10 xdotool search --sync --onlyvisible --name '^Copy$' > /dev/null
+timeout 30 ../tests/clipboard/out/native/clipboard-test paste long
+
+# xclip isn't one of our programs, so it checks both ways if it is installed.
+if command -v xclip > /dev/null; then
+    ../tests/clipboard/out/native/clipboard-test text long > "$long"
+    timeout 20 xclip -selection clipboard -o | cmp - "$long"
+    xclip -selection clipboard -i "$long" > /dev/null
+    timeout 30 ../tests/clipboard/out/native/clipboard-test paste long
+    echo "copied to xclip and back"
+fi
+
+kill "$copier"
+wait "$copier" || true
+echo "programs copy to each other"
 
 click 70 110
 click 180 110

@@ -44,6 +44,10 @@ namespace Gui is
         /// Whether it can have the keyboard.
         takes_focus: bool => true
 
+        /// The window that it is in, or null before you add it to a form. The
+        /// form sets this.
+        window: Window? public
+
         // The parts of a step that `scroll_by` hasn't used yet.
         _parts: int
 
@@ -264,6 +268,10 @@ namespace Gui is
 
     /// A line of text that the user can edit.
     ///
+    /// To select text, the user drags over it, or holds Shift with the arrows,
+    /// Home or End. Ctrl-A selects all of it. Ctrl-C copies what is selected,
+    /// Ctrl-X cuts it, and Ctrl-V pastes. Line ends become spaces.
+    ///
     /// - accepts: whether the user can change the text to this. An edit that
     ///   it refuses does nothing
     /// - on_change: called with the new text when the user changes it
@@ -279,14 +287,25 @@ namespace Gui is
         _accepts
         _on_change
 
-        // How many letters are before the caret.
+        // How many letters are before the caret, and before the other end of
+        // what is selected.
         _caret: int
+        _anchor: int
+
+        // The first letter that is drawn, and how far from the text's left side
+        // each one starts, with the end of the last one.
+        _first: int
+        _edges: LIST[double]
 
         _is_edited: bool
 
         /// Called when the user finishes an edit: presses Enter, or moves
         /// the keyboard to another widget.
         on_finish: () -> void public
+
+        /// Called with the reason if the field can't copy or paste. If you don't
+        /// assign it, the field writes the reason to standard error.
+        on_refused: (IO.Error) -> void public
 
         /// The font the text is written in.
         font: Font public
@@ -295,7 +314,10 @@ namespace Gui is
 
         init(..) is
             _caret = _text.length
+            _anchor = _caret
+            _edges = LIST[double]([0.0])
             on_finish = () is si
+            on_refused = (error: IO.Error) is IO.Std.error.write_line("the clipboard: {error}") si
             font = SANS_FONT()
         si
 
@@ -313,28 +335,51 @@ namespace Gui is
         text: string public => _text, = value is
             _text = value
             _caret = value.length
+            _anchor = _caret
         si
+
+        /// What is selected, which is empty if nothing is.
+        selected: string => _text.substring(_from, _to - _from)
+
+        // The two ends of what is selected.
+        _from: int => min(_caret, _anchor)
+        _to: int => max(_caret, _anchor)
 
         draw(image: IMAGE) is
             ink(image)
             box(image, 0, 0, width, height, if focused then 2.0 else 1.0 fi)
 
             let room = double(width - 14)
-            let first mut = 0
+
+            // A letter is at least a pixel wide, so the letters farther away than
+            // the width don't have to be measured.
+            let first mut = max(0, _caret - width)
 
             while font.width_of(image, _text.substring(first, _caret - first)) > room do
                 first = first + 1
             od
 
-            let last mut = _text.length
+            let last mut = min(_text.length, first + width)
 
             while font.width_of(image, _text.substring(first, last - first)) > room do
                 last = last - 1
             od
 
+            _first = first
+            _edges = [font.width_of(image, _text.substring(first, i - first)) for i in first::last] |> LIST()
+
             if !focused \/ !enabled then
                 write(image, 6.0, _text.substring(first, last - first), Anchor.LEFT, font)
                 return
+            fi
+
+            let start = max(_from, first)
+            let end = min(_to, last)
+
+            if start < end then
+                image.color(178ub, 208ub, 255ub)
+                image.fill_rectangle(double(x + 6) + _edges[start - first], double(y + 5), double(x + 6) + _edges[end - first], double(y + height - 6))
+                ink(image)
             fi
 
             // The two sides of the caret are written separately, so that a
@@ -351,36 +396,130 @@ namespace Gui is
             image.line(at, double(y + 6), at, double(y + height - 7))
         si
 
-        click(x: int, y: int) is
-            _caret = _text.length
+        press(x: int, y: int) is
+            _caret = _place_at(x)
+            _anchor = _caret
+        si
+
+        drag(x: int, y: int) is
+            // Outside the field, this goes on by a letter at a time.
+            _caret =
+                if x < 0 then max(0, min(_caret, _first) - 1)
+                elif x >= width then min(_text.length, max(_caret, _first + _edges.count - 1) + 1)
+                else _place_at(x) fi
+        si
+
+        // The place between two letters that is nearest to a position.
+        _place_at(x: int) -> int is
+            let at = double(x - 6)
+            let after = 1.._edges.count |> count(i => (_edges[i - 1] + _edges[i]) / 2.0 <= at)
+
+            return min(_text.length, _first + after)
+        si
+
+        // Moves the caret, and the other end of what is selected unless the user
+        // holds Shift.
+        _go(caret: int, selects: bool) is
+            _caret = caret
+
+            if !selects then
+                _anchor = caret
+            fi
         si
 
         key(key: IO.Key) is
             case key.code
             when KeyCode.LEFT then
-                _caret = max(_caret - 1, 0)
+                _go(if _from < _to /\ !key.shift then _from else max(_caret - 1, 0) fi, key.shift)
             when KeyCode.RIGHT then
-                _caret = min(_caret + 1, _text.length)
+                _go(if _from < _to /\ !key.shift then _to else min(_caret + 1, _text.length) fi, key.shift)
             when KeyCode.ENTER then
                 leave()
             when KeyCode.HOME then
-                _caret = 0
+                _go(0, key.shift)
             when KeyCode.END then
-                _caret = _text.length
+                _go(_text.length, key.shift)
             when KeyCode.BACKSPACE then
-                if _caret > 0 then
-                    _edit(_text.remove(_caret - 1, 1), _caret - 1)
-                fi
+                _erase(max(_caret - 1, 0))
             when KeyCode.DELETE then
-                if _caret < _text.length then
-                    _edit(_text.remove(_caret, 1), _caret)
-                fi
+                _erase(min(_caret + 1, _text.length))
             when KeyCode.CHARACTER then
                 if !key.control /\ !key.alt then
-                    _edit(_text.insert(_caret, "{key.character}"), _caret + 1)
+                    _insert("{key.character}")
+                elif key.control /\ !key.alt then
+                    _control(key.character.to_lower())
                 fi
             else
             esac
+        si
+
+        _control(letter: char) is
+            case letter
+            when 'a' then
+                _anchor = 0
+                _caret = _text.length
+            when 'c' then
+                let _ = _copy()
+            when 'x' then
+                if _copy() then
+                    _insert("")
+                fi
+            when 'v' then
+                if let from = window then
+                    _paste(from.paste())
+                fi
+            else
+            esac
+        si
+
+        _paste(text: Ghul.Result[string, IO.Error]) is
+            case text
+            when ok: Ghul.Result.OK[string, IO.Error] then
+                let line = ok.value.replace("\r\n", "\n").trim_end(['\n']).replace("\n", " ").replace("\t", " ")
+
+                if line.length > 0 then
+                    _insert(line)
+                fi
+            when failed: Ghul.Result.ERROR[string, IO.Error] then on_refused(failed.error)
+            esac
+        si
+
+        // Copies what is selected. Gives whether it did.
+        _copy() -> bool is
+            let to = window
+
+            if !to? \/ _from == _to then
+                return false
+            fi
+
+            if let error = to.copy(selected) then
+                on_refused(error)
+
+                return false
+            fi
+
+            return true
+        si
+
+        // Removes what is selected, or what is between the caret and another
+        // place.
+        _erase(other: int) is
+            if _from == _to then
+                let start = min(_caret, other)
+
+                if other != _caret then
+                    _edit(_text.remove(start, max(_caret, other) - start), start)
+                fi
+            else
+                _insert("")
+            fi
+        si
+
+        // Puts text in place of what is selected, or at the caret.
+        _insert(text: string) is
+            let start = _from
+
+            _edit("{_text.substring(0, start)}{text}{_text.substring(_to)}", start + text.length)
         si
 
         leave() is
@@ -395,6 +534,7 @@ namespace Gui is
                 _is_edited = true
                 _text = changed
                 _caret = caret
+                _anchor = caret
                 _on_change(changed)
             fi
         si

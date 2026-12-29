@@ -1,0 +1,51 @@
+// Copies or pastes a text, for scripts/display-test.sh.
+//
+//     clipboard-test copy TEXT     copies it, and runs until the window closes
+//     clipboard-test paste TEXT    ends with 0 if that is what the clipboard has
+//     clipboard-test text TEXT     writes it
+//
+// "long" is a text of 500,000 characters, all of whose lines are different.
+use default
+use Gui
+
+long_text() -> string is
+    let result = Text.StringBuilder()
+
+    for i in 0..50_000 do
+        result.append("{i,8} é")
+    od
+
+    return result.to_string()
+si
+
+entry(args: string[]) -> int is
+    let text = if args[1] =~ "long" then long_text() else args[1] fi
+
+    if args[0] =~ "text" then
+        IO.Std.write(text)
+        return 0
+    fi
+
+    let window = use open_window(if args[0] =~ "copy" then "Copy" else "Paste" fi, 100, 60)!
+
+    if args[0] =~ "copy" then
+        if let error = window.copy(text) then
+            write_line("can't copy: {error}")
+            return 1
+        fi
+
+        while !isa Event.CLOSE(window.next_event()) do od
+
+        return 0
+    fi
+
+    let got = window.paste()!
+
+    if got =~ text then
+        return 0
+    fi
+
+    write_line("pasted {got.length} characters, not {text.length}")
+
+    return 1
+si

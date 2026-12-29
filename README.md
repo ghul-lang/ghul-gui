@@ -240,6 +240,11 @@ widget, set `enabled` to false. Tab moves the keyboard focus from one widget
 to the next. To choose the widget that has it when the window opens, call
 `form.focus(widget)`.
 
+The user can select text in a `TextField` by dragging over it, or by holding Shift with
+the arrows, Home or End, and Ctrl-A selects all of it. Ctrl-C, Ctrl-X and Ctrl-V copy, cut
+and paste. If the system doesn't let the field copy or paste, the field calls its
+`on_refused` with the reason. If you don't assign that, it writes the reason to standard error.
+
 If the window is `RESIZABLE`, choose what each widget does when the size changes. Assign
 its `across` for the width, and its `down` for the height:
 
@@ -267,6 +272,31 @@ To make a widget of your own, extend `Widget`. To draw lines, set their width wi
 `thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
 wide if the window's `scale` is 2. To handle the mouse wheel, override `scroll(steps)`,
 or `scroll_by(parts)` if your widget can scroll by less than a step.
+
+### the clipboard
+
+To copy and paste in a widget of your own, call the methods of its `window` when the user
+presses a key:
+
+```ghul
+key(key: IO.Key) is
+    if key.control /\ key.character == 'c' then
+        if let error = window!.copy(_text) then
+            write_line("can't copy: {error}")
+        fi
+    elif key.control /\ key.character == 'v' then
+        case window!.paste()
+        when ok: Ghul.Result.OK[string, IO.Error] then _text = ok.value
+        when failed: Ghul.Result.ERROR[string, IO.Error] then write_line("can't paste: {failed.error}")
+        esac
+    fi
+si
+```
+
+With X11, `paste` waits for the program that copied the text, and returns an error if that
+program doesn't reply for two seconds. After your program's window closes, other programs can't paste the text
+that it copied, unless the desktop has a clipboard manager. In a program
+without a `Form`, call `copy` and `paste` on the window that `open_window` returns.
 
 ### text
 
@@ -377,7 +407,8 @@ the user makes the window wider. Its tests are in
 display. It returns the events you give it, then `CLOSE`, and keeps each picture
 your program shows it in `frames`, and each thumbnail in `thumbnails`. To test
 with a larger scale, assign its `scale`. To test with another size of text, assign
-its `text_height`. Write your program as a function that takes a `Window`, and a
+its `text_height`. To test copying and pasting, assign and read its `clipboard`. Write your
+program as a function that takes a `Window`, and a
 test can call it with one of these.
 
 A form draws once for several steps of the wheel, so `frames` has the

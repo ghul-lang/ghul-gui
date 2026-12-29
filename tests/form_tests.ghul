@@ -122,7 +122,7 @@ si
 @test()
 a_program_can_assign_what_a_field_holds() is
     let changes mut = 0
-    let form = Form(SCRIPTED_WINDOW(200, 100, click(20, 20) ++ [letter('3')]))
+    let form = Form(SCRIPTED_WINDOW(200, 100, click(150, 20) ++ [letter('3')]))
 
     let entry = form.add(
         TextField(10, 10, 150, "", (_: string) is changes = changes + 1 si)
@@ -156,7 +156,7 @@ si
 
 // Draws a label and a field that has the keyboard.
 drawn(font: Font?, text: string, keys: Event{}) -> Raster.IMAGE is
-    let window = SCRIPTED_WINDOW(200, 80, click(20, 50) ++ keys)
+    let window = SCRIPTED_WINDOW(200, 80, click(155, 50) ++ keys)
     let form = Form(window)
     let label = form.add(Label(10, 10, text))
     let entry = form.add(TextField(10, 40, 150, text))
@@ -653,4 +653,82 @@ a_program_can_give_a_widget_the_keyboard() is
     form.run()
 
     assert list.selected == 1 else "line {list.selected} is selected"
+si
+
+shift(code: IO.KeyCode) -> Event => Event.KEY_DOWN(IO.Key(code, '\u0000', true, false, false))
+control(letter: char) -> Event => Event.KEY_DOWN(IO.Key(IO.KeyCode.CHARACTER, letter, false, true, false))
+
+// What a field has after these events, and what is selected in it.
+edited(text: string, events: Event{}) -> (text: string, selected: string) is
+    let form = Form(SCRIPTED_WINDOW(200, 100, click(150, 20) ++ events))
+    let entry = form.add(TextField(10, 10, 150, text))
+
+    form.run()
+
+    return (entry.text, entry.selected)
+si
+
+@test()
+shift_and_the_arrows_select_text() is
+    let left = key(IO.KeyCode.LEFT)
+
+    assert edited("hello", [shift(IO.KeyCode.LEFT), shift(IO.KeyCode.LEFT)]).selected =~ "lo"
+    assert edited("hello", [shift(IO.KeyCode.HOME)]).selected =~ "hello"
+    assert edited("hello", [key(IO.KeyCode.HOME), shift(IO.KeyCode.END)]).selected =~ "hello"
+    assert edited("hello", [control('a')]).selected =~ "hello"
+
+    // An arrow goes to an end of the selection.
+    assert edited("hello", [shift(IO.KeyCode.LEFT), shift(IO.KeyCode.LEFT), left, letter('x')]).text =~ "helxlo"
+    assert edited("hello", [left, left, shift(IO.KeyCode.LEFT), key(IO.KeyCode.RIGHT), letter('x')]).text =~ "helxlo"
+
+    // What is typed goes in place of it, and the keys that erase remove it.
+    assert edited("hello", [control('a'), letter('x')]).text =~ "x"
+    assert edited("hello", [shift(IO.KeyCode.LEFT), key(IO.KeyCode.BACKSPACE)]).text =~ "hell"
+    assert edited("hello", [shift(IO.KeyCode.HOME), key(IO.KeyCode.DELETE)]).text =~ ""
+si
+
+@test()
+a_field_copies_cuts_and_pastes() is
+    assert edited("ab", [control('a'), control('c'), key(IO.KeyCode.END), control('v'), control('v')]).text =~ "ababab"
+    assert edited("abc", [shift(IO.KeyCode.LEFT), control('x'), key(IO.KeyCode.HOME), control('v')]).text =~ "cab"
+
+    // Without a selection, there isn't anything to copy.
+    assert edited("ab", [control('a'), control('c'), key(IO.KeyCode.END), control('c'), control('x'), control('v')]).text =~ "abab"
+si
+
+@test()
+lines_are_pasted_into_a_field_as_one() is
+    let window = SCRIPTED_WINDOW(200, 100, click(150, 20) ++ [control('v')])
+    let form = Form(window)
+    let entry = form.add(TextField(10, 10, 150, ""))
+
+    window.clipboard = "one\r\ntwo\n"
+    form.run()
+    assert entry.text =~ "one two" else "the text is {entry.text}"
+si
+
+@test()
+dragging_selects_text() is
+    let drag = (from: int, to: int) =>
+        edited("mmmmmmmm", [Event.POINTER_DOWN(from, 20, 1), Event.POINTER_MOVE(to, 20), Event.POINTER_UP(to, 20, 1)]).selected.length
+
+    assert drag(17, 159) == 8 /\ drag(159, 17) == 8
+    assert drag(17, 60) > 1 /\ drag(17, 60) < 8 /\ drag(60, 17) == drag(17, 60)
+    assert drag(60, 60) == 0
+si
+
+@test()
+a_program_hears_why_a_field_cannot_copy_or_paste() is
+    let window = SCRIPTED_WINDOW(200, 100, click(150, 20) ++ [control('a'), control('x'), control('v')])
+    let form = Form(window)
+    let entry = form.add(TextField(10, 10, 150, "abc"))
+    let reasons = LIST[string]()
+
+    entry.on_refused = (error: IO.Error) is reasons.add("{error}") si
+    window.clipboard_error = IO.Error.OTHER("not now")
+    form.run()
+
+    // The text isn't cut if it can't be copied.
+    assert entry.text =~ "abc" /\ reasons.count == 2
+    assert reasons[0].contains("not now") /\ reasons[1].contains("not now")
 si
