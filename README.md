@@ -26,7 +26,7 @@ that the program can use the system's `libX11`:
         "ghul-runtime": { "version": ">=64.8.0" },
         "ghul-gui": {
             "git": "https://github.com/ghul-lang/ghul-gui",
-            "version": "^2.0.0"
+            "version": "^3.0.0"
         }
     },
     "llvm": { "link-mode": "dynamic" }
@@ -138,7 +138,7 @@ its own, `ghul-gui-gl`, which includes the rest of `ghul-gui`. Name it in your
 "ghul-gui-gl": {
     "git": "https://github.com/ghul-lang/ghul-gui",
     "directory": "gl",
-    "version": "^2.0.0"
+    "version": "^3.0.0"
 }
 ```
 
@@ -380,8 +380,9 @@ with a larger scale, assign its `scale`. To test with another size of text, assi
 its `text_height`. Write your program as a function that takes a `Window`, and a
 test can call it with one of these.
 
-A form draws once for several steps of the wheel, so `frames` only has the
-picture after the last step if you add another event after it, such as a `POINTER_MOVE`.
+A form draws once for several steps of the wheel, so `frames` has the
+picture after the last step only if you add another event after it, such as a
+`POINTER_MOVE`.
 
 It also compiles for wasm. On wasm, `open_window` always returns
 `IO.Error.UNSUPPORTED`. Under Node.js, `open_gl_window` returns it too.
