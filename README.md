@@ -285,18 +285,16 @@ key(key: IO.Key) is
             write_line("can't copy: {error}")
         fi
     elif key.control /\ key.character == 'v' then
-        window!.paste(text is
-            case text
-            when ok: Ghul.Result.OK[string, IO.Error] then _text = ok.value
-            when failed: Ghul.Result.ERROR[string, IO.Error] then write_line("can't paste: {failed.error}")
-            esac
-        si)
+        case window!.paste()
+        when ok: Ghul.Result.OK[string, IO.Error] then _text = ok.value
+        when failed: Ghul.Result.ERROR[string, IO.Error] then write_line("can't paste: {failed.error}")
+        esac
     fi
 si
 ```
 
-`paste` can call your function later, because with X11 the text comes from the program
-that copied it. After your program's window closes, other programs can't paste the text
+With X11, `paste` waits for the program that copied the text, and returns an error if that
+program doesn't reply for two seconds. After your program's window closes, other programs can't paste the text
 that it copied, unless the desktop has a clipboard manager. In a program
 without a `Form`, call `copy` and `paste` on the window that `open_window` returns.
 

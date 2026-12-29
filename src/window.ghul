@@ -90,16 +90,14 @@ namespace Gui is
             return null
         si
 
-        /// Reads the text that is on the clipboard. Call this when the user
-        /// presses a key or a button, as you do `copy`.
+        /// Returns the text that is on the clipboard, which is empty if there
+        /// isn't any, or why it can't be read. Call this when the user presses a
+        /// key or a button, as you do `copy`.
         ///
-        /// - on_text: gets the text, which is empty if there isn't any, or why
-        ///   it can't be read. The window can call this straight away, or while
-        ///   it waits for a later event. If you call `paste` again before that,
-        ///   only the last one gets the text
-        paste(on_text: (Ghul.Result[string, IO.Error]) -> void) is
-            on_text(Ghul.Result.OK(_own_clipboard ?? ""))
-        si
+        /// With X11, the text comes from the program that copied it. This waits
+        /// for that, and returns an error if the program doesn't reply for two
+        /// seconds.
+        paste() -> Ghul.Result[string, IO.Error] => Ghul.Result.OK(_own_clipboard ?? "")
 
         /// Waits for the next event and takes it.
         next_event() -> Event
@@ -219,9 +217,8 @@ namespace Gui is
             return clipboard_error
         si
 
-        paste(on_text: (Ghul.Result[string, IO.Error]) -> void) is
-            on_text(if let error = clipboard_error then Ghul.Result.ERROR(error) else Ghul.Result.OK(clipboard) fi)
-        si
+        paste() -> Ghul.Result[string, IO.Error] =>
+            if let error = clipboard_error then Ghul.Result.ERROR(error) else Ghul.Result.OK(clipboard) fi
 
         present(image: IMAGE) is
             frames.add(image.copy())

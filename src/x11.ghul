@@ -172,6 +172,20 @@ namespace Gui is
     // nothing answers while it waits.
     _x_copied: (window: word, text: string)?
 
+    // A long text that another program is getting in parts.
+    class _X_SENDING(window: word public, property: word public, bytes: ARRAY[ubyte]) is
+        _at: int
+
+        // The next part, which is empty after the last one.
+        take(length: int) -> ARRAY[ubyte] is
+            let from = _at
+
+            _at = min(from + length, bytes.count)
+
+            return bytes |> skip(from) |> take(_at - from) |> ARRAY()
+        si
+    si
+
     // An open display with one window on it, and the events of that window.
     class _X11_BASE abstract open is
         _KEY_DOWN: int static => 2
@@ -182,6 +196,7 @@ namespace Gui is
         _EXPOSE: int static => 12
         _CONFIGURE: int static => 22
         _MESSAGE: int static => 33
+        _DESTROYED: int static => 17
         _PROPERTY: int static => 28
         _SELECTION_CLEAR: int static => 29
         _SELECTION_REQUEST: int static => 30
@@ -189,6 +204,14 @@ namespace Gui is
 
         // The longest text to paste, in bytes.
         _MAX_PASTED: int static => 100_000_000
+
+        // How long to wait for another program to give its text, or the next part
+        // of it, in milliseconds.
+        _REPLY_WAIT: int static => 2000
+
+        // How many bytes to put in a property at once. A longer text goes in
+        // parts, because an X server can refuse a longer request.
+        _PART: int static => 200_000
 
         _ATOM: word static => 4w
 
@@ -207,9 +230,8 @@ namespace Gui is
         // The property that other programs put the clipboard's text in.
         _property: word
 
-        // What gets that text, and the parts of a long one that have arrived.
-        _on_text: ((Ghul.Result[string, IO.Error]) -> void)?
-        _parts: LIST[ubyte]?
+        // The long texts that other programs are getting in parts.
+        _sending: LIST[_X_SENDING]
 
         width: int
         height: int
@@ -240,6 +262,7 @@ namespace Gui is
 
         init(display: word, title: string, width: int, height: int, is_resizable: bool) is
             _is_resizable = is_resizable
+            _sending = LIST[_X_SENDING]()
             self.display = display
             screen = _X.default_screen(display)
             self.width = width
@@ -350,7 +373,17 @@ namespace Gui is
         si
 
         _known(event: _X_EVENT) -> Event? is
-            if event.type == _EXPOSE then
+            if event.type == _PROPERTY then
+                _property_changed(event)
+
+                return null
+            elif event.type == _DESTROYED then
+                _sending = [s for s in _sending if s.window != event.root] |> LIST()
+
+                return null
+            elif event.type == _CONFIGURE /\ event.window != window then
+                return null
+            elif event.type == _EXPOSE then
                 exposed()
 
                 return null
@@ -358,17 +391,6 @@ namespace Gui is
                 return _new_size(event)
             elif event.type == _SELECTION_REQUEST then
                 _give_copied(event)
-
-                return null
-            elif event.type == _SELECTION then
-                _take_pasted(event.time)
-
-                return null
-            elif event.type == _PROPERTY then
-                // A new part of a long text: its property, and 0 for a new value.
-                if _parts? /\ event.root == _property /\ (int(event.time >> 32) == 0 \/ event.x == 0) then
-                    _take_part()
-                fi
 
                 return null
             elif event.type == _SELECTION_CLEAR then
@@ -405,22 +427,92 @@ namespace Gui is
             return null
         si
 
-        ask_clipboard(on_text: (Ghul.Result[string, IO.Error]) -> void) is
+        read_clipboard() -> Ghul.Result[string, IO.Error] is
             let owner = _X.selection_owner(display, _clipboard)
 
-            _on_text = null
-            _parts = null
-
             if owner == 0w then
-                on_text(Ghul.Result.OK(""))
+                return Ghul.Result.OK("")
             elif let copied = _x_copied /\ copied.window == owner then
-                on_text(Ghul.Result.OK(copied.text))
-            else
-                _on_text = on_text
-                _X.delete_property(display, window, _property)
-                _X.convert_selection(display, _clipboard, _utf8, _property, window, 0w)
-                _X.flush(display)
+                return Ghul.Result.OK(copied.text)
             fi
+
+            // What came too late the last time doesn't count.
+            let event mut = _X_EVENT()
+
+            while _X.take_event(display, window, _SELECTION, event ref) != 0 do od
+
+            _X.delete_property(display, window, _property)
+            _X.convert_selection(display, _clipboard, _utf8, _property, window, 0w)
+
+            let answer = _wait_for(_SELECTION, e => true)
+
+            if !answer? then
+                return Ghul.Result.ERROR(IO.Error.OTHER("the program that has the text doesn't reply"))
+            elif answer.time == 0w then
+                return Ghul.Result.ERROR(IO.Error.OTHER("what is on the clipboard isn't text"))
+            fi
+
+            let bytes = LIST[ubyte]()
+
+            // Setting the property sent an event too, which isn't a part.
+            while _X.take_event(display, window, _PROPERTY, event ref) != 0 do od
+
+            // Reading the property deletes it, and that asks for the first part.
+            if _read_property(bytes) == _incremental then
+                let count mut = -1
+
+                // The last part is empty.
+                while count != bytes.count do
+                    count = bytes.count
+
+                    if !_wait_for(_PROPERTY, e => e.root == _property /\ _is_set(e))? then
+                        return Ghul.Result.ERROR(IO.Error.OTHER("the program that has the text stopped sending it"))
+                    fi
+
+                    _read_property(bytes)
+
+                    if bytes.count > _MAX_PASTED then
+                        return Ghul.Result.ERROR(IO.Error.OTHER("the text on the clipboard is too long"))
+                    fi
+                od
+            fi
+
+            return Ghul.Result.OK(Text.Encoding.utf8.get_string(bytes |> ARRAY()))
+        si
+
+        // Waits for an event of this window and takes it, and leaves the other
+        // events. Gives null if it doesn't come in time.
+        _wait_for(type: int, is_right: (_X_EVENT) -> bool) -> _X_EVENT? is
+            let until = Time.Stopwatch.start_new()
+
+            _X.flush(display)
+
+            do
+                let event mut = _X_EVENT()
+
+                while _X.take_event(display, window, type, event ref) != 0 do
+                    if is_right(event) then
+                        return event
+                    fi
+                od
+
+                // The other program can be waiting for this one's text.
+                while _X.take_event(display, window, _SELECTION_REQUEST, event ref) != 0 do
+                    _give_copied(event)
+                od
+
+                let left = _REPLY_WAIT - int(until.elapsed_milliseconds)
+
+                if left <= 0 then
+                    return null
+                fi
+
+                let file mut = _POLL()
+
+                file.file = _X.connection_number(display)
+                file.wanted = 1s
+                _X.poll(file ref, 1uw, left)
+            od
         si
 
         // Gives another program the text that this window copied. The event has
@@ -446,7 +538,15 @@ namespace Gui is
             elif target == _utf8 then
                 let bytes = Text.Encoding.utf8.get_bytes(copied.text)
 
-                _X.change_property(display, to, property, _utf8, 8, 0, bytes, bytes.count)
+                if bytes.count > _PART then
+                    // The other program deletes the property to ask for each
+                    // part. These are the events for that, and for its end.
+                    _X.select_input(display, to, 4194304L | 131072L)
+                    _X.change_property(display, to, property, _incremental, 32, 0, _bytes_of([word(bytes.count)]), 1)
+                    _sending.add(_X_SENDING(to, property, bytes))
+                else
+                    _X.change_property(display, to, property, _utf8, 8, 0, bytes, bytes.count)
+                fi
             else
                 property = 0w
             fi
@@ -467,53 +567,40 @@ namespace Gui is
             _X.put_back_error_handler(handler)
         si
 
-        // Xlib takes a list of atoms as words, whatever its format says.
-        _bytes_of(atoms: word[]) -> ARRAY[ubyte] static =>
-            [ubyte((atom >> (i * 8)) & 0xFFw) for atom in atoms for i in 0..8] |> ARRAY()
+        // Whether this event is for a property that was set, and not deleted.
+        // The low half of time says which.
+        _is_set(event: _X_EVENT) -> bool static => (event.time & 0xFFFFFFFFw) == 0w
 
-        // Takes the text that another program has given, if it has.
-        _take_pasted(property: word) is
-            if !_on_text? then
-                return
-            elif property == 0w then
-                _end_paste(Ghul.Result.ERROR(IO.Error.OTHER("what is on the clipboard isn't text")))
-                return
-            fi
-
-            let bytes = LIST[ubyte]()
-
-            if _read_property(bytes) == _incremental then
-                // Reading it has deleted it, which asks for the first part.
-                _parts = LIST[ubyte]()
-            else
-                _end_paste(Ghul.Result.OK(Text.Encoding.utf8.get_string(bytes |> ARRAY())))
+        // A program that gets a long text deletes the property, which event.root
+        // names, when it wants the next part.
+        _property_changed(event: _X_EVENT) is
+            if event.window != window /\ !_is_set(event) then
+                if let sending = _sending |> find(s => s.window == event.window /\ s.property == event.root) then
+                    _send_part(sending)
+                fi
             fi
         si
 
-        // Takes the next part of a long text. The last one is empty.
-        _take_part() is
-            let parts = _parts!
-            let before = parts.count
+        // Gives another program the next part of a long text. After the last one
+        // comes an empty one, which ends it.
+        _send_part(sending: _X_SENDING) is
+            let part = sending.take(_PART)
+            let handler = _X.set_error_handler(_ignore_x_error)
 
-            _read_property(parts)
+            _X.change_property(display, sending.window, sending.property, _utf8, 8, 0, part, part.count)
 
-            if parts.count > _MAX_PASTED then
-                _end_paste(Ghul.Result.ERROR(IO.Error.OTHER("the text on the clipboard is too long")))
-            elif parts.count == before then
-                _end_paste(Ghul.Result.OK(Text.Encoding.utf8.get_string(parts |> ARRAY())))
+            if part.count == 0 then
+                _sending.remove(sending)
+                _X.select_input(display, sending.window, 0L)
             fi
+
+            _X.sync(display, 0)
+            _X.put_back_error_handler(handler)
         si
 
-        _end_paste(result: Ghul.Result[string, IO.Error]) is
-            let on_text = _on_text
-
-            _on_text = null
-            _parts = null
-
-            if on_text? then
-                on_text(result)
-            fi
-        si
+        // Xlib takes a list of numbers as words, whatever its format says.
+        _bytes_of(numbers: word[]) -> ARRAY[ubyte] static =>
+            [ubyte((n >> (i * 8)) & 0xFFw) for n in numbers for i in 0..8] |> ARRAY()
 
         // Adds what the property has to `bytes`, deletes it, and gives its type.
         @suppress("unsafe-pointer")
@@ -666,9 +753,7 @@ namespace Gui is
 
         copy(text: string) -> IO.Error? => put_on_clipboard(text)
 
-        paste(on_text: (Ghul.Result[string, IO.Error]) -> void) is
-            ask_clipboard(on_text)
-        si
+        paste() -> Ghul.Result[string, IO.Error] => read_clipboard()
 
         present(image: IMAGE) is
             _check(image)

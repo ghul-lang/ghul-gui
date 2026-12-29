@@ -465,18 +465,22 @@ namespace Gui is
                     _insert("")
                 fi
             when 'v' then
-                window?.paste(text is
-                    case text
-                    when ok: Ghul.Result.OK[string, IO.Error] then
-                        let line = ok.value.replace("\r\n", "\n").trim_end(['\n']).replace("\n", " ").replace("\t", " ")
-
-                        if line.length > 0 then
-                            _insert(line)
-                        fi
-                    when failed: Ghul.Result.ERROR[string, IO.Error] then on_refused(failed.error)
-                    esac
-                si)
+                if let from = window then
+                    _paste(from.paste())
+                fi
             else
+            esac
+        si
+
+        _paste(text: Ghul.Result[string, IO.Error]) is
+            case text
+            when ok: Ghul.Result.OK[string, IO.Error] then
+                let line = ok.value.replace("\r\n", "\n").trim_end(['\n']).replace("\n", " ").replace("\t", " ")
+
+                if line.length > 0 then
+                    _insert(line)
+                fi
+            when failed: Ghul.Result.ERROR[string, IO.Error] then on_refused(failed.error)
             esac
         si
 
