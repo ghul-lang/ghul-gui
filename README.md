@@ -260,32 +260,6 @@ si))
 names.items = ["circle", "square", "triangle"]
 ```
 
-Widgets write their text in `SANS_FONT`, which is Fira Sans. A `Label` or a
-`TextField` can use a monospaced font instead, for code or for numbers that change
-or have to line up. Assign its `font`:
-
-```ghul
-let total = form.add(Label(20, 60, "total -> 12"))
-
-total.font = MONOSPACED_FONT()
-```
-
-`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. `ITALIC_FONT`
-is Fira Sans Italic, and `STROKE_FONT` is drawn with thin lines. To use a font of
-your own, write a class that implements `Font`.
-
-`SANS_FONT(Raster.Weight.MEDIUM)` is slightly thicker, and `Raster.Weight.BOLD` is
-thicker again. After the weight, you can give the distance between lines of text.
-If you don't, it is the window's `text_height`, which is usually 20. Use a larger font for a heading in a widget of your own:
-
-```ghul
-SANS_FONT(Raster.Weight.BOLD, 32).write(image, 10.0, 30.0, "Orders", Raster.Anchor.LEFT)
-```
-
-`MONOSPACED_FONT` takes a weight and a distance too, but can't be `Weight.MEDIUM`. The
-fonts have ASCII, accented Latin letters, punctuation and arrows. They draw any
-other character as an empty box.
-
 `form.confirm(question)` asks a question with Yes and No buttons and returns the
 answer.
 
@@ -293,6 +267,62 @@ To make a widget of your own, extend `Widget`. To draw lines, set their width wi
 `thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
 wide if the window's `scale` is 2. To handle the mouse wheel, override `scroll(steps)`,
 or `scroll_by(parts)` if your widget can scroll by less than a step.
+
+### text
+
+Widgets write their text in Fira Sans. To write text in a widget of your own, or in
+the content of a `ScrollView`, choose a font and call its `write` with the left end
+of the baseline:
+
+```ghul
+SANS_FONT().write(image, 10.0, 30.0, "Orders", Raster.Anchor.LEFT)
+```
+
+| font | what it is for |
+|------|----------------|
+| `SANS_FONT()` | ordinary text |
+| `SANS_FONT(Raster.Weight.BOLD)` | bold text. `Weight.MEDIUM` is only slightly thicker than ordinary text |
+| `SANS_FONT(Raster.Weight.BOLD, 32)` | a heading. The number is the distance between lines of text |
+| `ITALIC_FONT()`, `ITALIC_FONT(32)` | italic text, which can't be bold too |
+| `MONOSPACED_FONT()` | code, tables, and numbers that change or have to line up |
+| `MONOSPACED_FONT(Raster.Weight.BOLD, 32)` | the same in bold, with a distance that has to be even |
+| `STROKE_FONT()` | text drawn with thin lines |
+
+If you don't give the distance between lines, it is the window's `text_height`, which
+is usually 20. The fonts have ASCII, accented Latin letters, punctuation and arrows.
+They draw any other character as an empty box.
+
+To measure text, call `font.width_of(image, text)`. You need that to wrap a long
+text, or to use several fonts in one line:
+
+```ghul
+write_words(image: IMAGE, x: double, y: double, words: Collections.List[(font: Font, text: string)]) is
+    let left mut = x
+
+    for (font, text) in words do
+        font.write(image, left, y, text, Raster.Anchor.LEFT)
+        left = left + font.width_of(image, "{text} ")
+    od
+si
+
+write_words(image, 10.0, 60.0, [
+    (SANS_FONT(), "Bring"),
+    (SANS_FONT(Raster.Weight.BOLD), "two"),
+    (ITALIC_FONT(), "large"),
+    (MONOSPACED_FONT(), "boxes")
+])
+```
+
+`font.capital_height` is the height of a capital letter. Use it to write text halfway
+down something. A `Label` or a `TextField` can use another font too. Assign its `font`:
+
+```ghul
+let total = form.add(Label(20, 60, "total -> 12"))
+
+total.font = MONOSPACED_FONT()
+```
+
+To use a font of your own, write a class that implements `Font`.
 
 ### scrolling
 
@@ -322,7 +352,8 @@ let view = form.add(ScrollView(10, 10, 300, 200, Lines(names)))
 
 - `arrange` returns the height of the content for a width. The view calls it again
   when its width changes. If your content then moves up or down, as wrapped text does,
-  also return the new position of what was at `top`.
+  also return the new position of what was at `top`. Measure text with `image`, but
+  don't draw on it here.
 - `draw` draws the content from `top` to `bottom`. Leave out what is above or below
   that, so that a long text scrolls smoothly. The view cuts off a line that is only
   partly in it.
