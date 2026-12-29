@@ -1,0 +1,253 @@
+use default
+use Gui
+use Raster.IMAGE
+
+// Content whose rows of 10 pixels each have a color of their own, so a test can
+// see which one is at a position. It keeps what the view calls.
+class Rows(count: int public): ScrollContent is
+    arranged: LIST[int]
+    drawn: LIST[(top: int, bottom: int)]
+    pointer: LIST[string]
+    used: IO.KeyCode?
+
+    // What `arrange` adds to the top.
+    moved: int public
+
+    init(..) is
+        arranged = LIST[int]()
+        drawn = LIST[(top: int, bottom: int)]()
+        pointer = LIST[string]()
+    si
+
+    use_key(code: IO.KeyCode) is used = code si
+
+    arrange(image: IMAGE, width: int, top: int) -> (height: int, top: int) is
+        arranged.add(width)
+
+        return (height = count * 10, top = top + moved)
+    si
+
+    // Every row is wider than any view, and there is one more at both ends.
+    draw(image: IMAGE, top: int, bottom: int) is
+        drawn.add((top = top, bottom = bottom))
+
+        for row in top / 10 - 1..bottom / 10 + 2 do
+            let y = double(row * 10)
+
+            image.color(ubyte(100 + row % 100), ubyte(row / 100), 50ub)
+            image.fill([(-500.0, y), (5000.0, y), (5000.0, y + 10), (-500.0, y + 10)])
+        od
+    si
+
+    press(x: int, y: int) is pointer.add("press {x} {y}") si
+    drag(x: int, y: int) is pointer.add("drag {x} {y}") si
+    release() is pointer.add("release") si
+    click(x: int, y: int) is pointer.add("click {x} {y}") si
+
+    key(key: IO.Key) -> bool => if let code = used then key.code == code else false fi
+si
+
+// The row at a position of a picture.
+row_at(image: IMAGE, x: int, y: int) -> int is
+    let color = image.pixel(x, y)
+
+    assert color.blue == 50ub else "({x}, {y}) isn't in a row"
+
+    return int(color.green) * 100 + int(color.red) - 100
+si
+
+is_white(image: IMAGE, x: int, y: int) -> bool =>
+    image.pixel(x, y) =~ (red = 255ub, green = 255ub, blue = 255ub)
+
+// Shows a view of 120 x 104 at (20, 30), so there is room for 100 pixels.
+run_view(rows: Rows, scale: int, events: Event{}, change: (ScrollView) -> void) -> (window: SCRIPTED_WINDOW, view: ScrollView) is
+    let window = SCRIPTED_WINDOW(200 * scale, 200 * scale, events ++ [Event.POINTER_MOVE(0, 0)])
+
+    window.scale = scale
+
+    let form = Form(window)
+    let view = form.add(ScrollView(20, 30, 120, 104, rows))
+
+    form.focus(view)
+    change(view)
+    form.run()
+
+    return (window = window, view = view)
+si
+
+top_after(count: int, events: Event{}) -> int => run_view(Rows(count), 1, events, _ is si).view.top
+
+press_key(code: IO.KeyCode) -> Event => Event.KEY_DOWN(IO.Key(code, '\u0000', false, false, false))
+
+last_frame(window: SCRIPTED_WINDOW) -> IMAGE => window.frames[window.frames.count - 1]
+
+@test()
+a_view_draws_the_content_only_inside_its_edges() is
+    for scale in 1::2 do
+        let frame = last_frame(run_view(Rows(50), scale, [], view is view.top = 13 si).window)
+
+        for at in 0..200 * scale do
+            for (x, y) in [(at, 27 * scale), (at, 137 * scale), (17 * scale, at), (143 * scale, at)] do
+                assert is_white(frame, x, y) else "({x}, {y}) at scale {scale}"
+            od
+        od
+
+        // The content starts at (22, 32).
+        assert row_at(frame, 40 * scale, 33 * scale) == 1
+        assert row_at(frame, 40 * scale, 40 * scale) == 2
+        assert row_at(frame, 40 * scale, 131 * scale) == 11
+    od
+si
+
+@test()
+a_view_draws_only_the_visible_part_of_long_content() is
+    let rows = Rows(5_000_000)
+    let result = run_view(rows, 1, [press_key(IO.KeyCode.END)], _ is si)
+
+    assert result.view.top == 49_999_900
+    assert rows.drawn |> all(d => d.bottom - d.top == 100)
+    assert rows.drawn[rows.drawn.count - 1].bottom == 50_000_000
+si
+
+@test()
+the_wheel_scrolls_a_view_by_pixels() is
+    assert top_after(50, [Event.SCROLL(50, 50, 20)]) == 10
+
+    // The parts that don't make a pixel are kept.
+    assert top_after(50, [Event.SCROLL(50, 50, 1), Event.SCROLL(50, 50, 1), Event.SCROLL(50, 50, 1), Event.SCROLL(50, 50, 1)]) == 2
+    assert top_after(50, [Event.SCROLL(50, 50, 240), Event.SCROLL(50, 50, -120)]) == 60
+    assert top_after(50, [Event.POINTER_DOWN(50, 50, 5), Event.POINTER_DOWN(50, 50, 5), Event.POINTER_DOWN(50, 50, 4)]) == 60
+    assert top_after(50, [Event.SCROLL(50, 50, -120)]) == 0
+    assert top_after(50, [Event.SCROLL(50, 50, 12000)]) == 400
+si
+
+@test()
+the_keys_scroll_a_view() is
+    let after = (codes: IO.KeyCode[]) => top_after(50, codes |> map(c => press_key(c)))
+
+    assert after([IO.KeyCode.DOWN]) == 24
+    assert after([IO.KeyCode.DOWN, IO.KeyCode.DOWN, IO.KeyCode.UP]) == 24
+    assert after([IO.KeyCode.PAGE_DOWN]) == 76
+    assert after([IO.KeyCode.PAGE_DOWN, IO.KeyCode.PAGE_UP]) == 0
+    assert after([IO.KeyCode.END]) == 400
+    assert after([IO.KeyCode.END, IO.KeyCode.HOME]) == 0
+si
+
+@test()
+a_key_that_the_content_uses_does_not_scroll() is
+    let rows = Rows(50)
+
+    rows.use_key(IO.KeyCode.END)
+
+    assert run_view(rows, 1, [press_key(IO.KeyCode.END), press_key(IO.KeyCode.DOWN)], _ is si).view.top == 24
+si
+
+@test()
+content_that_fits_does_not_scroll_and_has_no_bar() is
+    let rows = Rows(10)
+    let result = run_view(rows, 1, [press_key(IO.KeyCode.END), Event.SCROLL(50, 50, 500)], _ is si)
+
+    assert result.view.top == 0
+    assert is_white(last_frame(result.window), 130, 60)
+
+    // The width is the same as with a bar.
+    let long_rows = Rows(11)
+    let with_bar = run_view(long_rows, 1, [], _ is si)
+
+    assert !is_white(last_frame(with_bar.window), 130, 60)
+    assert rows.arranged[0] == 102 /\ long_rows.arranged[0] == 102
+si
+
+@test()
+the_scroll_bar_of_a_view_can_be_dragged_and_clicked() is
+    let press = (y: int) => Event.POINTER_DOWN(130, y, 1)
+
+    // The part that moves is 20 high, and starts at 32.
+    assert top_after(50, [press(40), Event.POINTER_MOVE(130, 80), Event.POINTER_UP(130, 80, 1)]) == 200
+    assert top_after(50, [press(40), Event.POINTER_MOVE(0, 500), Event.POINTER_UP(0, 500, 1), Event.POINTER_MOVE(0, 0)]) == 400
+    assert top_after(50, [press(82), Event.POINTER_UP(130, 82, 1)]) == 200
+
+    let rows = Rows(5_000_000)
+    let dragged = run_view(rows, 1, [press(35), Event.POINTER_MOVE(130, 77), Event.POINTER_UP(130, 77, 1)], _ is si)
+
+    assert dragged.view.top == 24_999_950
+    assert rows.pointer.count == 0
+si
+
+@test()
+the_scroll_bar_can_be_dragged_after_a_click_on_the_content() is
+    let rows = Rows(50)
+    let events: Event[] = [
+        Event.POINTER_DOWN(60, 80, 1), Event.POINTER_UP(60, 80, 1),
+        Event.POINTER_DOWN(130, 40, 1), Event.POINTER_MOVE(130, 80), Event.POINTER_UP(130, 80, 1)
+    ]
+
+    assert run_view(rows, 1, events, _ is si).view.top == 200
+    assert rows.pointer |> join(", ") =~ "press 38 48, release, click 38 48" else rows.pointer |> join(", ")
+si
+
+@test()
+content_gets_the_pointer_in_its_own_positions() is
+    let rows = Rows(50)
+
+    run_view(rows, 1, [Event.POINTER_DOWN(32, 52, 1), Event.POINTER_MOVE(0, 152), Event.POINTER_UP(33, 53, 1)], view is view.top = 100 si)
+    assert rows.pointer |> join(", ") =~ "press 10 120, drag -22 220, release, click 11 121" else rows.pointer |> join(", ")
+
+    // At scale 2, the window's positions are twice as large.
+    let large = Rows(50)
+
+    run_view(large, 2, [Event.POINTER_DOWN(64, 104, 1), Event.POINTER_UP(300, 390, 1)], _ is si)
+    assert large.pointer |> join(", ") =~ "press 10 20, release" else large.pointer |> join(", ")
+si
+
+@test()
+a_program_can_scroll_a_view() is
+    let top_with = (change: (ScrollView) -> void) => run_view(Rows(50), 1, [], change).view.top
+
+    assert top_with((view: ScrollView) is view.top = 123 si) == 123
+    assert top_with((view: ScrollView) is view.top = 100_000 si) == 400
+    assert top_with((view: ScrollView) is view.top = -5 si) == 0
+    assert top_with((view: ScrollView) is view.show(150, 170) si) == 70
+    assert top_with((view: ScrollView) is view.top = 300; view.show(150, 170) si) == 150
+    assert top_with((view: ScrollView) is view.top = 100; view.show(150, 170) si) == 100
+
+    // There isn't room for all of this.
+    assert top_with((view: ScrollView) is view.show(150, 400) si) == 150
+si
+
+@test()
+content_that_changes_is_arranged_again() is
+    let rows = Rows(50)
+    let window = SCRIPTED_WINDOW(200, 200, [press_key(IO.KeyCode.END), letter('x')])
+    let form = Form(window)
+    let view = form.add(ScrollView(20, 30, 120, 104, rows))
+    let change = form.add(Button(20, 150, 80, "Shorter", () is si))
+
+    form.focus(view)
+    form.draw()
+    view.top = 400
+    rows.count = 20
+    view.update()
+
+    assert view.top == 100
+    assert rows.arranged.count == 2
+si
+
+@test()
+a_view_of_another_width_keeps_what_was_at_the_top() is
+    let rows = Rows(50)
+    let window = SCRIPTED_WINDOW(200, 200, [press_key(IO.KeyCode.DOWN), Event.RESIZED(300, 220)])
+    let form = Form(window)
+    let view = form.add(ScrollView(20, 30, 120, 104, rows))
+
+    view.across = Fit.BOTH
+    view.down = Fit.BOTH
+    form.focus(view)
+    form.draw()
+    rows.moved = 7
+    form.run()
+
+    assert rows.arranged |> join(" ") =~ "102 202"
+    assert view.top == 31
+    assert rows.drawn[rows.drawn.count - 1] =~ (top = 31, bottom = 151)
+si

@@ -1,0 +1,91 @@
+use default
+use Gui
+
+// Tests of examples/colors.
+
+// A form draws once for all the waiting steps of the wheel and the event after
+// them. This event makes it draw before the window closes.
+settle() -> Event => Event.POINTER_MOVE(0, 0)
+
+show(scale: int, events: Event{}) -> SCRIPTED_WINDOW is
+    let window = SCRIPTED_WINDOW(420 * scale, 320 * scale, events ++ [settle()])
+
+    window.scale = scale
+    show_chart(window)
+
+    return window
+si
+
+color_at(image: Raster.IMAGE, x: int, y: int) -> string is
+    let pixel = image.pixel(x, y)
+
+    return "{pixel.red} {pixel.green} {pixel.blue}"
+si
+
+color_of(index: int) -> string is
+    let swatch = all_swatches()[index]
+
+    return "{swatch.red} {swatch.green} {swatch.blue}"
+si
+
+last(window: SCRIPTED_WINDOW) -> Raster.IMAGE => window.frames[window.frames.count - 1]
+
+@test()
+a_chart_has_as_many_columns_as_fit() is
+    let layout = ChartLayout(10, 380)
+
+    assert layout.columns == 4 /\ layout.rows == 3 /\ layout.height == 192
+    assert layout.place(5) =~ (left = 90, top = 64)
+    assert layout.index_at(100, 70) =~ 5
+    assert !layout.index_at(300, 130)?
+    assert !layout.index_at(370, 10)?
+    assert ChartLayout(3, 20).columns == 1
+si
+
+@test()
+the_wheel_scrolls_a_chart_by_less_than_a_row() is
+    let turned = show(1, [Event.SCROLL(100, 100, 40)])
+    let clicked = show(1, [Event.POINTER_DOWN(100, 100, 5), Event.POINTER_UP(100, 100, 5)])
+
+    // The first row is at 16 to 46, and moves up by 20 and by 60.
+    assert color_at(turned.frames[0], 130, 40) =~ color_of(1)
+    assert color_at(last(turned), 130, 20) =~ color_of(1)
+    assert color_at(last(turned), 130, 40) !~ color_of(1)
+    assert color_at(last(clicked), 130, 30) =~ color_of(5)
+si
+
+@test()
+the_arrow_keys_scroll_to_the_selected_color() is
+    let down = Event.KEY_DOWN(IO.Key(IO.KeyCode.DOWN, '\u0000', false, false, false))
+    let after = last(show(1, [down] |> repeat(5) |> flat_map(e => e)))
+
+    // Color 20 is in the sixth row, whose bottom is now at the bottom of the view.
+    assert color_at(after, 50, 232) =~ color_of(20)
+si
+
+@test()
+a_wider_window_has_more_columns_and_keeps_the_top_color() is
+    let window = show(1, [Event.SCROLL(100, 100, 256), settle(), Event.RESIZED(620, 320)])
+    let before = window.frames[1], after = last(window)
+
+    // This has scrolled by two rows of four.
+    assert color_at(before, 40, 30) =~ color_of(8)
+
+    // There are six columns now, and color 8 is the third one in the second row.
+    assert color_at(after, 220, 30) =~ color_of(8)
+    assert color_at(after, 500, 30) =~ color_of(11)
+si
+
+@test()
+a_chart_is_drawn_with_twice_the_detail_at_scale_2() is
+    let small = show(1, []).frames[0], large = show(2, []).frames[0]
+
+    assert color_at(large, 260, 80) =~ color_of(1)
+
+    // Part of the name of the second color. In a picture that was only
+    // enlarged, each pixel would be the same as the one beside it.
+    let is_enlarged =
+        104..130 |> all(y => 106..160 |> all(x => color_at(large, x * 2, y) =~ color_at(large, x * 2 + 1, y)))
+
+    assert !is_enlarged
+si

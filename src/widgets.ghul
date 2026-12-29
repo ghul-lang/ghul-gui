@@ -44,6 +44,9 @@ namespace Gui is
         /// Whether it can have the keyboard.
         takes_focus: bool => true
 
+        // The parts of a step that `scroll_by` hasn't used yet.
+        _parts: int
+
         init(..) is
             enabled = true
             across = Fit.START
@@ -73,6 +76,36 @@ namespace Gui is
         /// - steps: how far. Below zero is away from the user, which scrolls
         ///   up
         scroll(steps: int) is si
+
+        /// The user turned the mouse wheel over it by less than a step, or
+        /// moved two fingers on a trackpad. If you don't override this, it adds
+        /// up the parts and calls `scroll` for whole steps.
+        ///
+        /// - parts: how far. `WHEEL_STEP` parts are one step. Below zero is
+        ///   away from the user, which scrolls up
+        scroll_by(parts: int) is
+            let steps = take_parts(parts, WHEEL_STEP)
+
+            if steps != 0 then
+                scroll(steps)
+            fi
+        si
+
+        /// Adds up the parts that `scroll_by` gets, for a widget that scrolls by
+        /// less than a step. Returns how many times `size` they make, and keeps
+        /// the rest for the next call.
+        take_parts(parts: int, size: int) -> int protected is
+            // After a change of direction, the first part counts at once.
+            if (parts > 0) != (_parts > 0) then
+                _parts = 0
+            fi
+
+            let all = _parts + parts
+
+            _parts = all % size
+
+            return all / size
+        si
 
         /// The user pressed a key while it had the keyboard.
         key(key: IO.Key) is si
@@ -122,13 +155,13 @@ namespace Gui is
             font.write(
                 image,
                 double(x) + left,
-                double(y + height / 2) + LETTERS / 2.0,
+                double(y + height / 2) + font.capital_height / 2.0,
                 letters,
                 anchor
             )
         si
 
-        /// The height of a capital letter in a widget, in pixels.
+        /// The usual height of a capital letter in a widget, in pixels.
         LETTERS: double static => 11.0
     si
 

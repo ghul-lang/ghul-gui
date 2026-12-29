@@ -21,7 +21,8 @@
     },
     "test": {
         "sources": [
-            "*_tests.ghul"
+            "*_tests.ghul",
+            "../examples/colors/chart.ghul"
         ],
         "dependencies": {
             "ghul-testing": {

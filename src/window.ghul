@@ -33,6 +33,17 @@ namespace Gui is
         /// window that isn't `SHARP`. It is 1 or 2.
         scale: int => 1
 
+        /// Whether the window can send `Event.SCROLL` instead of pressing
+        /// buttons 4 and 5. Assign true if your program handles it. A `Form`
+        /// does that. It stays false if the system can't do it, as with X11.
+        takes_scroll: bool => false, = value is si
+
+        /// The usual distance between lines of text in the widgets of a `Form`
+        /// that is in this window, in the widgets' units. A font that you make
+        /// without a height has this one. It is 20 unless the system has
+        /// another.
+        text_height: int => 20
+
         /// Shows an image, which has to be the size of the window. The image
         /// can be drawn on again straight away: what is shown is a copy.
         ///
@@ -142,6 +153,14 @@ namespace Gui is
         /// `SHARP`. You can assign it before the program uses the window.
         scale: int public
 
+        /// Whether the program takes `Event.SCROLL`. The window gives out the
+        /// same events in any case.
+        takes_scroll: bool public
+
+        /// The usual height of text in its widgets. You can assign it before
+        /// the program uses the window.
+        text_height: int public
+
         /// A copy of each picture shown, in order.
         frames: LIST[IMAGE]
 
@@ -153,6 +172,7 @@ namespace Gui is
             frames = LIST[IMAGE]()
             thumbnails = LIST[IMAGE]()
             scale = 1
+            text_height = 20
         si
 
         present(image: IMAGE) is

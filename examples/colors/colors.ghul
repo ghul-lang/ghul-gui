@@ -1,0 +1,9 @@
+use default
+use Gui
+
+// A chart of colors, larger than its window. Scroll it with the wheel, the
+// scroll bar or the keyboard, and make the window wider for more columns.
+
+let window = use open_window("Colors", 420, 320, [WindowFeature.SHARP, WindowFeature.RESIZABLE])!
+
+show_chart(window)

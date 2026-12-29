@@ -15,8 +15,8 @@ namespace Gui is
 
         return
             if
-                bounds.left == 0.0 /\ bounds.top == 0.0 /\
-                bounds.right * 2.0 == double(image.width) /\ bounds.bottom * 2.0 == double(image.height)
+                (bounds.right - bounds.left) * 2.0 == double(image.width) /\
+                (bounds.bottom - bounds.top) * 2.0 == double(image.height)
             then
                 2
             else
@@ -24,8 +24,16 @@ namespace Gui is
             fi
     si
 
-    /// How a widget writes its text. Capital letters are 11 pixels high, so
-    /// text fits a widget of any kind.
+    /// The `text_height` of the window that the last `Form` was made for.
+    usual_text_height: int => _USUAL_TEXT.height
+
+    class _USUAL_TEXT is
+        height: int static public
+        init() static is height = 20 si
+    si
+
+    /// How a widget writes its text. Capital letters are usually 11 pixels
+    /// high, so text fits a widget of any kind.
     ///
     /// If `scale_of` the image is 2, a font draws letters of twice the size.
     /// Its positions and widths are still in the widgets' units.
@@ -39,61 +47,132 @@ namespace Gui is
 
         /// Returns how wide some text is.
         width_of(image: IMAGE, letters: string) -> double
+
+        /// The height of a capital letter, in the widgets' units. A widget
+        /// uses it to write halfway down.
+        capital_height: double => Widget.LETTERS
     si
+
+    // The height of a capital letter in Fira Sans and Fira Code.
+    _capital_height(height: int) -> double => double(height) * Widget.LETTERS / 20.0
 
     /// Fira Sans, the font that widgets use unless you choose another. Its
     /// characters have different widths, digits too, so use `MONOSPACED_FONT`
-    /// for a number that changes. It has the printable ASCII characters, and
-    /// draws any other as an empty box.
+    /// for a number that changes. It has ASCII, the letters of most European
+    /// languages that use the Latin alphabet, punctuation, arrows, and marks such
+    /// as • and ☐. It draws any other character as an empty box.
     ///
     /// The font is under the SIL Open Font License.
     ///
     /// - weight: how thick the letters are
-    class SANS_FONT(weight: Weight public): Font is
-        HEIGHT: int static => 20
+    /// - height: how far apart to draw lines of the text, in the widgets' units.
+    ///   If you leave it out, it is `usual_text_height`, which a widget has room
+    ///   for. Use a larger one for a heading that you draw yourself
+    class SANS_FONT(weight: Weight public, height: int): Font is
+        _height: int?
+
+        height: int => _height ?? usual_text_height
+
+        init(..) is
+            _height = height
+        si
+
+        init(weight: Weight) is
+            self.weight = weight
+        si
 
         init() is
             init(Weight.REGULAR)
         si
 
+        capital_height: double => _capital_height(height)
+
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
-            image.sans_text(x, y, HEIGHT * scale_of(image), letters, anchor, weight)
+            image.sans_text(x, y, height * scale_of(image), letters, anchor, weight)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            double(image.sans_text_width(HEIGHT * scale_of(image), letters, weight)) / scale_of(image)
+            double(image.sans_text_width(height * scale_of(image), letters, weight)) / scale_of(image)
+    si
+
+    /// Fira Sans Italic, which is as thick as `SANS_FONT()` and has the same
+    /// characters.
+    ///
+    /// The font is under the SIL Open Font License.
+    ///
+    /// - height: how far apart to draw lines of the text, in the widgets' units
+    class ITALIC_FONT(height: int): Font is
+        _height: int?
+
+        height: int => _height ?? usual_text_height
+
+        init(..) is
+            _height = height
+        si
+
+        init() is si
+
+        capital_height: double => _capital_height(height)
+
+        write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
+            image.italic_text(x, y, height * scale_of(image), letters, anchor)
+        si
+
+        width_of(image: IMAGE, letters: string) -> double =>
+            double(image.italic_text_width(height * scale_of(image), letters)) / scale_of(image)
     si
 
     /// A font drawn with thin lines, whose letters have different widths.
     class STROKE_FONT: Font is
         init() is si
 
+        capital_height: double => _capital_height(usual_text_height)
+
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
             let scale = double(scale_of(image))
 
-            image.text(x, y, Widget.LETTERS * scale, 1.2 * scale, letters, anchor)
+            image.text(x, y, capital_height * scale, 1.2 * scale, letters, anchor)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            image.text_width(Widget.LETTERS * scale_of(image), letters) / scale_of(image)
+            image.text_width(capital_height * scale_of(image), letters) / scale_of(image)
     si
 
-    /// Fira Code, in which each character is 10 pixels wide. It joins runs of
-    /// characters such as `->`. It has the printable ASCII characters, and
-    /// draws any other as an empty box.
+    /// Fira Code, in which each character is half as wide as the font is high. It
+    /// joins runs of characters such as `->`. It has the same characters as
+    /// `SANS_FONT`, and lines and boxes.
     ///
     /// A program that uses this has the font in it, which is under the SIL
     /// Open Font License.
-    class MONOSPACED_FONT: Font is
-        HEIGHT: int static => 20
+    ///
+    /// - weight: how thick the letters are: `Weight.REGULAR` or `Weight.BOLD`. With
+    ///   `Weight.MEDIUM`, writing throws `Ghul.ArgumentException`
+    /// - height: how far apart to draw lines of the text, in the widgets' units.
+    ///   It has to be an even number
+    class MONOSPACED_FONT(weight: Weight public, height: int): Font is
+        _height: int?
 
-        init() is si
+        height: int => _height ?? usual_text_height
+
+        init(..) is
+            _height = height
+        si
+
+        init(weight: Weight) is
+            self.weight = weight
+        si
+
+        init() is
+            init(Weight.REGULAR)
+        si
+
+        capital_height: double => _capital_height(height)
 
         write(image: IMAGE, x: double, y: double, letters: string, anchor: Anchor) is
-            image.mono_text(x, y, HEIGHT * scale_of(image), letters, anchor)
+            image.mono_text(x, y, height * scale_of(image), letters, anchor, Raster.Ligatures.USUAL, weight)
         si
 
         width_of(image: IMAGE, letters: string) -> double =>
-            double(image.mono_text_width(HEIGHT * scale_of(image), letters)) / scale_of(image)
+            double(image.mono_text_width(height * scale_of(image), letters)) / scale_of(image)
     si
 si

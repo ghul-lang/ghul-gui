@@ -26,7 +26,7 @@ that the program can use the system's `libX11`:
         "ghul-runtime": { "version": ">=64.8.0" },
         "ghul-gui": {
             "git": "https://github.com/ghul-lang/ghul-gui",
-            "version": "^2.0.0"
+            "version": "^3.0.0"
         }
     },
     "llvm": { "link-mode": "dynamic" }
@@ -73,8 +73,14 @@ pixels too. [examples/greeter](examples/greeter) is a longer version. To run it,
 - `dispose()` closes the window. `use` calls it for you.
 
 An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
-`POINTER_UP`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
+`POINTER_UP`, `SCROLL`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
+
+When the user turns the mouse wheel, you get a `POINTER_DOWN` and a `POINTER_UP` with
+button 4 or 5 for each step. Some systems can measure smaller movements, such as those
+of a trackpad. To get a `SCROLL` event for those instead, assign true to the window's
+`takes_scroll`. The event has the distance in `parts`: `WHEEL_STEP` parts, which is
+120, are one step. An X11 window always sends buttons 4 and 5, so handle those too.
 
 To ask for a window that can do more, add a list of features:
 
@@ -100,7 +106,7 @@ something new to show. The system doesn't scale it, so you can leave out details
 are too small to see. You get a `MINIMIZED` event when the user can only see the
 thumbnail, and `RESTORED` when they can see the window again.
 
-A `Form` does what `RESIZABLE` and `SHARP` need for you.
+A `Form` does what `RESIZABLE`, `SHARP` and `takes_scroll` need for you.
 
 ## on another system
 
@@ -132,7 +138,7 @@ its own, `ghul-gui-gl`, which includes the rest of `ghul-gui`. Name it in your
 "ghul-gui-gl": {
     "git": "https://github.com/ghul-lang/ghul-gui",
     "directory": "gl",
-    "version": "^2.0.0"
+    "version": "^3.0.0"
 }
 ```
 
@@ -223,6 +229,7 @@ window or the program calls `close()`.
 | `CheckBox(x, y, text, on_change)` | a box the user can tick, with its value in `checked` |
 | `TextField(x, y, width, text, accepts, on_change)` | a line of text the user can edit, with its value in `text` |
 | `ListBox(x, y, width, height, items, on_choose)` | a list of lines that the user can select one of, with its index in `selected` |
+| `ScrollView(x, y, width, height, content)` | shows a part of something taller than itself, which the user can scroll |
 
 `accepts` returns false for text that the field should refuse. You can leave out
 `accepts`, and you can leave out `on_change` if you leave out `accepts` too.
@@ -253,9 +260,61 @@ si))
 names.items = ["circle", "square", "triangle"]
 ```
 
-Widgets write their text in `SANS_FONT`, which is Fira Sans. A `Label` or a
-`TextField` can use a monospaced font instead, for code or for numbers that change
-or have to line up. Assign its `font`:
+`form.confirm(question)` asks a question with Yes and No buttons and returns the
+answer.
+
+To make a widget of your own, extend `Widget`. To draw lines, set their width with
+`thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
+wide if the window's `scale` is 2. To handle the mouse wheel, override `scroll(steps)`,
+or `scroll_by(parts)` if your widget can scroll by less than a step.
+
+### text
+
+Widgets write their text in Fira Sans. To write text in a widget of your own, or in
+the content of a `ScrollView`, choose a font and call its `write` with the left end
+of the baseline:
+
+```ghul
+SANS_FONT().write(image, 10.0, 30.0, "Orders", Raster.Anchor.LEFT)
+```
+
+| font | what it is for |
+|------|----------------|
+| `SANS_FONT()` | ordinary text |
+| `SANS_FONT(Raster.Weight.BOLD)` | bold text. `Weight.MEDIUM` is only slightly thicker than ordinary text |
+| `SANS_FONT(Raster.Weight.BOLD, 32)` | a heading. The number is the distance between lines of text |
+| `ITALIC_FONT()`, `ITALIC_FONT(32)` | italic text, which can't be bold too |
+| `MONOSPACED_FONT()` | code, tables, and numbers that change or have to line up |
+| `MONOSPACED_FONT(Raster.Weight.BOLD, 32)` | the same in bold, with a distance that has to be even |
+| `STROKE_FONT()` | text drawn with thin lines |
+
+If you don't give the distance between lines, it is the window's `text_height`, which
+is usually 20. The fonts have ASCII, accented Latin letters, punctuation and arrows.
+They draw any other character as an empty box.
+
+To measure text, call `font.width_of(image, text)`. You need that to wrap a long
+text, or to use several fonts in one line:
+
+```ghul
+write_words(image: IMAGE, x: double, y: double, words: Collections.List[(font: Font, text: string)]) is
+    let left mut = x
+
+    for (font, text) in words do
+        font.write(image, left, y, text, Raster.Anchor.LEFT)
+        left = left + font.width_of(image, "{text} ")
+    od
+si
+
+write_words(image, 10.0, 60.0, [
+    (SANS_FONT(), "Bring"),
+    (SANS_FONT(Raster.Weight.BOLD), "two"),
+    (ITALIC_FONT(), "large"),
+    (MONOSPACED_FONT(), "boxes")
+])
+```
+
+`font.capital_height` is the height of a capital letter. Use it to write text halfway
+down something. A `Label` or a `TextField` can use another font too. Assign its `font`:
 
 ```ghul
 let total = form.add(Label(20, 60, "total -> 12"))
@@ -263,24 +322,67 @@ let total = form.add(Label(20, 60, "total -> 12"))
 total.font = MONOSPACED_FONT()
 ```
 
-`MONOSPACED_FONT` is Fira Code, and each character is 10 pixels wide. Both fonts
-have the printable ASCII characters, and draw any other as an empty box.
-`SANS_FONT(Raster.Weight.MEDIUM)` is slightly thicker. `STROKE_FONT` is drawn with
-thin lines. To use a font of your own, write a class that implements `Font`.
+To use a font of your own, write a class that implements `Font`.
 
-`form.confirm(question)` asks a question with Yes and No buttons and returns the
-answer.
+### scrolling
 
-To make a widget of your own, extend `Widget`. To draw lines, set their width with
-`thickness(image, width)` instead of `image.stroke(width)`, so that they are twice as
-wide if the window's `scale` is 2.
+To show a long text, a chart or anything else that is taller than its place in the
+window, write a class that implements `ScrollContent`, and give it to a `ScrollView`.
+The user can then scroll it with the mouse wheel, a trackpad, the keyboard or a
+scroll bar:
+
+```ghul
+class Lines(lines: Collections.List[string]): ScrollContent is
+    _lines
+
+    arrange(image: IMAGE, width: int, top: int) -> (height: int, top: int) =>
+        (height = _lines.count * 24, top = top)
+
+    draw(image: IMAGE, top: int, bottom: int) is
+        image.color(0ub, 0ub, 0ub)
+
+        for i in top / 24..min(bottom / 24 + 1, _lines.count) do
+            SANS_FONT().write(image, 8.0, i * 24 + 17.0, _lines[i], Raster.Anchor.LEFT)
+        od
+    si
+si
+
+let view = form.add(ScrollView(10, 10, 300, 200, Lines(names)))
+```
+
+- `arrange` returns the height of the content for a width. The view calls it again
+  when its width changes. If your content then moves up or down, as wrapped text does,
+  also return the new position of what was at `top`. Measure text with `image`, but
+  don't draw on it here.
+- `draw` draws the content from `top` to `bottom`. Leave out what is above or below
+  that, so that a long text scrolls smoothly. The view cuts off a line that is only
+  partly in it.
+- `press`, `drag`, `release`, `click` and `key` handle the mouse and the keyboard.
+  You can leave them out.
+
+All these positions are in the content, from its top left corner, however far the user
+has scrolled.
+
+To scroll from your program, assign `view.top`, or call `view.show(top, bottom)` to
+scroll just far enough to show a part. Call `view.update()` after you change the
+content.
+
+[examples/colors](examples/colors) shows a chart of colors that has more columns when
+the user makes the window wider. Its tests are in
+[tests/color_chart_tests.ghul](tests/color_chart_tests.ghul).
 
 ## testing a program
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
 display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`, and each thumbnail in `thumbnails`. To test with a larger scale, assign its `scale`. Write your program as a function that takes a `Window`,
-and a test can call it with one of these.
+your program shows it in `frames`, and each thumbnail in `thumbnails`. To test
+with a larger scale, assign its `scale`. To test with another size of text, assign
+its `text_height`. Write your program as a function that takes a `Window`, and a
+test can call it with one of these.
+
+A form draws once for several steps of the wheel, so `frames` has the
+picture after the last step only if you add another event after it, such as a
+`POINTER_MOVE`.
 
 It also compiles for wasm. On wasm, `open_window` always returns
 `IO.Error.UNSUPPORTED`. Under Node.js, `open_gl_window` returns it too.
@@ -294,11 +396,10 @@ Node.js 22 or later.
 
 ## license
 
-`ghul-gui` is under the [MIT license](LICENSE). Fira Sans, which widgets use, and
-Fira Code, which `MONOSPACED_FONT` uses, are under the SIL Open Font License,
-Version 1.1. They come from ghul-raster. If you distribute a program that uses
+`ghul-gui` is under the [MIT license](LICENSE). Widgets use Fira
+Sans, and `MONOSPACED_FONT` and a few characters of `SANS_FONT` use Fira Code. Both
+fonts are under the SIL Open Font License, Version 1.1. They come from ghul-raster. If you distribute a program that uses
 widgets, include
-[Fira Sans's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-sans-OFL.txt).
-If it uses `MONOSPACED_FONT`, include
-[Fira Code's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt)
-too.
+[Fira Sans's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-sans-OFL.txt)
+and
+[Fira Code's license](https://github.com/ghul-lang/ghul-raster/blob/main/fonts/fira-code-OFL.txt).

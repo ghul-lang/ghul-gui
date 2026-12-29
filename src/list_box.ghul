@@ -19,7 +19,7 @@ namespace Gui is
         ROW: int static => 24
 
         /// The width of the scroll bar, in pixels.
-        BAR: int static => 14
+        BAR: int static => _SCROLL_BAR.WIDTH
 
         // The longest time between the clicks of a double click, in
         // milliseconds.
@@ -28,20 +28,13 @@ namespace Gui is
         // How many lines the mouse wheel scrolls for each step.
         _WHEEL: int static => 3
 
-        // The least height of the part of the scroll bar that moves.
-        _LEAST_THUMB: int static => 16
-
         _items
         _on_choose
 
         _selected: int
 
-        // The index of the first line that is shown.
-        _first: int
-
-        // How far below the top of the moving part of the scroll bar the
-        // pointer holds it, or null if the pointer doesn't hold it.
-        _held: int?
+        // Its position is the index of the first line that is shown.
+        _bar: _SCROLL_BAR
 
         // The line that was clicked last, and the time since then.
         _clicked: int
@@ -57,6 +50,7 @@ namespace Gui is
 
         init(..) is
             _selected = if items.count > 0 then 0 else -1 fi
+            _bar = _SCROLL_BAR()
             _clicked = -1
             _since_click = Time.Stopwatch.start_new()
             on_select = (_: int) is si
@@ -68,9 +62,9 @@ namespace Gui is
         items: Collections.List[string] public => _items, = value is
             _items = value
             _selected = if value.count > 0 then 0 else -1 fi
-            _first = 0
+            _bar.position = 0
+            _bar.release()
             _clicked = -1
-            _held = null
         si
 
         /// The index of the selected line, or -1 if there aren't any lines.
@@ -83,24 +77,15 @@ namespace Gui is
         // How many whole lines there is room for.
         _shown: int => max(1, (height - 4) / ROW)
 
-        _last_first: int => max(0, _items.count - _shown)
+        _first: int => _bar.position
 
-        _has_bar: bool => _items.count > _shown
-
-        // Where the moving part of the scroll bar is, from the top of the
-        // widget.
-        _thumb: (top: int, height: int) =>
-            let
-                room = height - 4,
-                size = max(_LEAST_THUMB, room * _shown / _items.count)
-            in
-                (top = 2 + (room - size) * _first / _last_first, height = size)
+        _extent: _EXTENT => _EXTENT(_items.count, _shown, height)
 
         draw(image: IMAGE) is
             ink(image)
             box(image, 0, 0, width, height, if focused then 2.0 else 1.0 fi)
 
-            let right = width - if _has_bar then BAR + 2 else 2 fi
+            let right = width - if _extent.has_bar then BAR + 2 else 2 fi
 
             for row in 0..min(_shown, _items.count - _first) do
                 let index = _first + row
@@ -113,34 +98,20 @@ namespace Gui is
                         image.color(225ub, 225ub, 225ub)
                     fi
 
-                    _fill(image, 2, top, right - 2, ROW)
+                    _fill(image, x + 2, y + top, right - 2, ROW)
                     ink(image)
                 fi
 
                 font.write(
                     image,
                     double(x + 8),
-                    double(y + top + ROW / 2) + LETTERS / 2.0,
+                    double(y + top + ROW / 2) + font.capital_height / 2.0,
                     _fitted(image, _items[index], double(right - 14)),
                     Anchor.LEFT
                 )
             od
 
-            if _has_bar then
-                let thumb = _thumb
-
-                image.color(235ub, 235ub, 235ub)
-                _fill(image, right, 2, BAR, height - 4)
-                image.color(150ub, 150ub, 150ub)
-                _fill(image, right + 2, thumb.top, BAR - 4, thumb.height)
-            fi
-        si
-
-        _fill(image: IMAGE, left: int, top: int, width: int, height: int) is
-            let x0 = double(x + left), y0 = double(y + top)
-            let x1 = x0 + width, y1 = y0 + height
-
-            image.fill([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+            _bar.draw(image, self, _extent)
         si
 
         // Returns the start of a line with three dots after it if all of it
@@ -167,38 +138,23 @@ namespace Gui is
         si
 
         press(x: int, y: int) is
-            if _has_bar /\ x >= width - BAR - 2 then
-                let thumb = _thumb
-
-                // A press beside the moving part takes hold of its middle.
-                _held =
-                    if y >= thumb.top /\ y < thumb.top + thumb.height then
-                        y - thumb.top
-                    else
-                        thumb.height / 2
-                    fi
-
-                drag(x, y)
+            if _bar.contains(x, self, _extent) then
+                _bar.press(y, _extent)
             elif let index = _index_at(y) then
                 _select(index)
             fi
         si
 
         drag(x: int, y: int) is
-            if let held = _held /\ _has_bar then
-                let room = height - 4 - _thumb.height
-
-                // This rounds to the nearest line.
-                _first = clamp(((y - held - 2) * _last_first * 2 + room) / (room * 2), 0, _last_first)
-            fi
+            _bar.drag(y, _extent)
         si
 
         release() is
-            _held = null
+            _bar.release()
         si
 
         click(x: int, y: int) is
-            let index = if _has_bar /\ x >= width - BAR - 2 then null else _index_at(y) fi
+            let index = if _bar.contains(x, self, _extent) then null else _index_at(y) fi
 
             // Ignore a click that started on another line.
             if !index? \/ index != _selected then
@@ -218,11 +174,20 @@ namespace Gui is
         si
 
         resized() is
-            _first = clamp(_first, 0, _last_first)
+            _bar.scroll_to(_first, _extent)
         si
 
         scroll(steps: int) is
-            _first = clamp(_first + steps * _WHEEL, 0, _last_first)
+            _scroll_lines(steps * _WHEEL)
+        si
+
+        // The list moves by one line at a time here, not by whole steps.
+        scroll_by(parts: int) is
+            _scroll_lines(take_parts(parts, WHEEL_STEP / _WHEEL))
+        si
+
+        _scroll_lines(lines: int) is
+            _bar.scroll_to(_first + lines, _extent)
         si
 
         key(key: IO.Key) is
@@ -292,7 +257,7 @@ namespace Gui is
         si
 
         _show_selected() is
-            _first = clamp(_first, max(0, _selected - _shown + 1), max(0, _selected))
+            _bar.show(_selected, _selected + 1, _extent)
         si
     si
 si

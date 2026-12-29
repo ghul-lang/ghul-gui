@@ -32,6 +32,7 @@ namespace Gui is
         init(..) is
             _image = IMAGE(window.width, window.height)
             _widgets = LIST[Widget]()
+            _USUAL_TEXT.height = window.text_height
             _width = window.width / window.scale
             _height = window.height / window.scale
             _least_width = _width
@@ -53,6 +54,7 @@ namespace Gui is
         /// until the user closes the window or the program calls `close`.
         run() is
             _is_open = true
+            _window.takes_scroll = true
 
             while _is_open do
                 draw()
@@ -91,6 +93,7 @@ namespace Gui is
             case event
             when down: Event.POINTER_DOWN then _is_wheel(down.button)
             when up: Event.POINTER_UP then _is_wheel(up.button)
+            when turned: Event.SCROLL then true
             else false
             esac
 
@@ -162,6 +165,10 @@ namespace Gui is
                 when 5 then _scroll(_units(down.x), _units(down.y), 1)
                 else
                 esac
+            when turned: Event.SCROLL then
+                for widget in _under(_units(turned.x), _units(turned.y)) do
+                    widget.scroll_by(turned.parts)
+                od
             when move: Event.POINTER_MOVE then
                 if let widget = _pressed then
                     widget.drag(_units(move.x) - widget.x, _units(move.y) - widget.y)
@@ -249,12 +256,13 @@ namespace Gui is
         si
 
         _scroll(x: int, y: int, steps: int) is
-            for widget in _widgets do
-                if widget.enabled /\ widget.contains(x, y) then
-                    widget.scroll(steps)
-                fi
+            for widget in _under(x, y) do
+                widget.scroll(steps)
             od
         si
+
+        _under(x: int, y: int) -> LIST[Widget] =>
+            _widgets |> filter(w => w.enabled /\ w.contains(x, y)) |> LIST()
 
         _release(x: int, y: int) is
             if let widget = _pressed then

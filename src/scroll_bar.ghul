@@ -1,0 +1,112 @@
+namespace Gui is
+    use default
+    use Raster.IMAGE
+
+    // What a scroll bar is for. `whole` and `shown` are in the same units, such
+    // as lines or pixels.
+    //
+    // - whole: how long all of it is
+    // - shown: how much of it there is room for
+    // - height: the height of the widget, which has the bar along its right edge
+    struct _EXTENT(whole: int public, shown: int public, height: int public) is
+        // The furthest that it can be scrolled.
+        last: int => max(0, whole - shown)
+
+        has_bar: bool => whole > shown
+    si
+
+    // A scroll bar, and how far a widget is scrolled.
+    class _SCROLL_BAR is
+        WIDTH: int static => 14
+
+        // How far the bar is from the widget's edges.
+        EDGE: int static => 2
+
+        // The least height of the part that moves.
+        _LEAST_THUMB: int static => 16
+
+        // How much is above what is shown.
+        position: int public
+
+        // How far below the top of the moving part the pointer holds it, or
+        // null if the pointer doesn't hold it.
+        _held: int?
+
+        init() is si
+
+        scroll_to(position: int, extent: _EXTENT) is
+            self.position = clamp(position, 0, extent.last)
+        si
+
+        // Scrolls just far enough to show everything from `first` up to `end`.
+        // If there isn't room for that, it shows the start.
+        show(first: int, end: int, extent: _EXTENT) is
+            let top = max(0, first)
+
+            scroll_to(clamp(position, min(end - extent.shown, top), top), extent)
+        si
+
+        // Where the moving part is, from the top of the widget. The numbers can
+        // be too large for an int if this scrolls by pixels.
+        _thumb(extent: _EXTENT) -> (top: int, height: int) =>
+            let
+                room = extent.height - EDGE * 2,
+                size = max(_LEAST_THUMB, int(long(room) * extent.shown / extent.whole))
+            in
+                (top = EDGE + int(long(room - size) * position / extent.last), height = size)
+
+        draw(image: IMAGE, widget: Widget, extent: _EXTENT) is
+            if extent.has_bar then
+                let thumb = _thumb(extent)
+                let left = widget.x + widget.width - WIDTH - EDGE
+
+                image.color(235ub, 235ub, 235ub)
+                _fill(image, left, widget.y + EDGE, WIDTH, extent.height - EDGE * 2)
+                image.color(150ub, 150ub, 150ub)
+                _fill(image, left + 2, widget.y + thumb.top, WIDTH - 4, thumb.height)
+            fi
+        si
+
+        // Whether a position is on the bar.
+        contains(x: int, widget: Widget, extent: _EXTENT) -> bool =>
+            extent.has_bar /\ x >= widget.width - WIDTH - EDGE
+
+        // The user pressed the button on the bar. A press beside the moving
+        // part takes hold of its middle.
+        press(y: int, extent: _EXTENT) is
+            let thumb = _thumb(extent)
+
+            _held =
+                if y >= thumb.top /\ y < thumb.top + thumb.height then
+                    y - thumb.top
+                else
+                    thumb.height / 2
+                fi
+
+            drag(y, extent)
+        si
+
+        drag(y: int, extent: _EXTENT) is
+            if let held = _held /\ extent.has_bar then
+                let room = long(extent.height - EDGE * 2 - _thumb(extent).height)
+
+                // This rounds to the nearest position.
+                let wanted = (long(y - held - EDGE) * extent.last * 2 + room) / (max(room, 1L) * 2)
+
+                position = int(clamp(wanted, 0L, long(extent.last)))
+            fi
+        si
+
+        release() is
+            _held = null
+        si
+    si
+
+    // Fills a rectangle of a window.
+    _fill(image: IMAGE, left: int, top: int, width: int, height: int) is
+        let x0 = double(left), y0 = double(top)
+        let x1 = x0 + width, y1 = y0 + height
+
+        image.fill([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
+    si
+si
