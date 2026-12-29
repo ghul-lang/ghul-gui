@@ -2,11 +2,10 @@
 
 # Builds the examples and uses them on a virtual display. In greeter it makes
 # the window larger, checks that the name's field is wider, types a name, checks
-# that the field shows it,
-# shows, presses Greet, then Quit, then Yes. In triangle it checks the color
-# in the middle of the window, then presses Escape. Passes if each program
-# then exits by itself with status 0. Needs ghul, Xvfb, xdotool and
-# ImageMagick.
+# that the field shows it, copies and pastes, presses Greet, then Quit, then Yes.
+# In triangle it checks the color in the middle of the window, then presses
+# Escape. Passes if each program then exits by itself with status 0. Needs ghul,
+# Xvfb, xdotool, xclip and ImageMagick.
 
 set -euo pipefail
 
@@ -56,6 +55,35 @@ if [ "$(field)" = "$empty" ]; then
     echo "the field doesn't show what was typed"
     exit 1
 fi
+
+# Another program gets what the field copies, and the field gets what another
+# program copies, also when that is long enough for X11 to send it in parts.
+xdotool key ctrl+a ctrl+c
+sleep 0.3
+
+if [ "$(timeout 5 xclip -selection clipboard -o)" != "World" ]; then
+    echo "another program can't paste what the field copied"
+    exit 1
+fi
+
+for text in "wörld" "$(printf 'long %.0s' $(seq 100000))"; do
+    printf %s "$text" | xclip -selection clipboard -i > /dev/null
+    xdotool key ctrl+a ctrl+v
+    sleep 1
+    xdotool key ctrl+a ctrl+c
+    sleep 1
+
+    # The field copied it, so the other program doesn't have the clipboard.
+    if pgrep -P $$ -x xclip > /dev/null; then
+        echo "the field didn't copy"
+        exit 1
+    fi
+
+    if [ "$(timeout 5 xclip -selection clipboard -o | sha256sum)" != "$(printf %s "$text" | sha256sum)" ]; then
+        echo "the field didn't paste all of the text"
+        exit 1
+    fi
+done
 
 click 70 110
 click 180 110

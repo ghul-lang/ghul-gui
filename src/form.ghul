@@ -46,6 +46,7 @@ namespace Gui is
         /// Adds a widget, and gives it back so that you can keep it.
         add[T: Widget](widget: T) -> T is
             _widgets.add(widget)
+            widget.window = _window
 
             return widget
         si
