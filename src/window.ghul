@@ -13,6 +13,11 @@ namespace Gui is
         /// The user can make the window larger, and smaller again, but not
         /// smaller than it opened. It sends `Event.RESIZED`.
         RESIZABLE,
+        /// The program draws the window's thumbnail: the small picture of the
+        /// window that some systems show in a dock. Without this, the system
+        /// makes one from the window's picture. The window sends
+        /// `Event.THUMBNAIL`, `Event.MINIMIZED` and `Event.RESTORED`.
+        THUMBNAIL,
     si
 
     /// A window that shows a picture and reports what the user does.
@@ -48,6 +53,18 @@ namespace Gui is
         present(image: IMAGE, area: AREA) is
             present(image)
         si
+
+        /// Shows an image as the window's thumbnail, exactly as it is. Call
+        /// this after `Event.THUMBNAIL`, and again when there is something new
+        /// to show. The system can take a while to show it. The image can be
+        /// drawn on again straight away.
+        ///
+        /// This doesn't do anything if the window isn't a `THUMBNAIL` one, or
+        /// the system doesn't show thumbnails.
+        ///
+        /// - image: the thumbnail, which has to be the size that the last
+        ///   `Event.THUMBNAIL` had
+        present_thumbnail(image: IMAGE) is si
 
         /// Waits for the next event and takes it.
         next_event() -> Event
@@ -128,9 +145,13 @@ namespace Gui is
         /// A copy of each picture shown, in order.
         frames: LIST[IMAGE]
 
+        /// A copy of each thumbnail shown, in order.
+        thumbnails: LIST[IMAGE]
+
         init(..) is
             _waiting = Collections.QUEUE[Event](events)
             frames = LIST[IMAGE]()
+            thumbnails = LIST[IMAGE]()
             scale = 1
         si
 
@@ -158,6 +179,10 @@ namespace Gui is
             od
 
             frames.add(frame)
+        si
+
+        present_thumbnail(image: IMAGE) is
+            thumbnails.add(image.copy())
         si
 
         next_event() -> Event is

@@ -19,6 +19,17 @@ namespace Gui is
         /// take this event. The window shows the old picture until you give
         /// `present` one of the new size.
         RESIZED(width: int, height: int)
+        /// The system wants a thumbnail of this size, in pixels, from a window
+        /// that is a `THUMBNAIL` one. Draw it, and give it to
+        /// `present_thumbnail`. You get this when the window opens, and again
+        /// if the size changes.
+        THUMBNAIL(width: int, height: int)
+        /// The user minimized a window that is a `THUMBNAIL` one. Only its
+        /// thumbnail is shown, so you don't have to draw its picture.
+        MINIMIZED
+        /// The user restored the window. It shows the last picture that you
+        /// gave to `present`, so draw it again if that is out of date.
+        RESTORED
         /// The user asked for the window to close. It stays open until the
         /// program closes it.
         CLOSE

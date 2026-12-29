@@ -108,3 +108,27 @@ a_window_without_partial_pictures_shows_the_whole_image() is
 
     assert window.shown == 1
 si
+
+@test()
+a_scripted_window_keeps_copies_of_the_thumbnails() is
+    let window = SCRIPTED_WINDOW(8, 6, [Event.THUMBNAIL(4, 3), Event.MINIMIZED, Event.RESTORED])
+
+    if let wanted: Event.THUMBNAIL = window.next_event() then
+        let image = Raster.IMAGE(wanted.width, wanted.height)
+
+        image.clear(9ub, 0ub, 0ub)
+        window.present_thumbnail(image)
+        image.clear(0ub, 0ub, 0ub)
+    fi
+
+    assert window.thumbnails.count == 1 /\ window.thumbnails[0].width == 4 /\ window.thumbnails[0].pixel(0, 0).red == 9ub
+    assert window.width == 8 /\ window.frames.count == 0
+    assert window.next_event() =~ Event.MINIMIZED /\ window.next_event() =~ Event.RESTORED /\ window.next_event() =~ Event.CLOSE
+si
+
+@test()
+a_window_without_thumbnails_ignores_one() is
+    let window: Window = PLAIN_WINDOW()
+
+    window.present_thumbnail(picture(1ub))
+si

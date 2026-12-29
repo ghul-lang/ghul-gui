@@ -73,7 +73,7 @@ pixels too. [examples/greeter](examples/greeter) is a longer version. To run it,
 - `dispose()` closes the window. `use` calls it for you.
 
 An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
-`POINTER_UP`, `RESIZED` or `CLOSE`. Positions are in pixels from the top left corner. The
+`POINTER_UP`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
 
 To ask for a window that can do more, add a list of features:
@@ -90,8 +90,17 @@ let window = use open_window("Greeter", 320, 180, [WindowFeature.SHARP, WindowFe
   screen instead. The window's `scale` is then 2, and its `width` and `height` are twice
   what you asked for, so draw everything twice as large. In an X11 window, `scale` is
   always 1.
+- `THUMBNAIL`: your program draws the window's thumbnail, the small picture of it that
+  some systems show in a dock. Otherwise the system shrinks the window's picture. An
+  X11 window doesn't have a thumbnail.
 
-A `Form` does all of that for you.
+To draw a thumbnail, wait for a `THUMBNAIL` event, which has its width and height in
+pixels. Give `present_thumbnail` an image of that size, and another one when there is
+something new to show. The system doesn't scale it, so you can leave out details that
+are too small to see. You get a `MINIMIZED` event when the user can only see the
+thumbnail, and `RESTORED` when they can see the window again.
+
+A `Form` does what `RESIZABLE` and `SHARP` need for you.
 
 ## on another system
 
@@ -102,7 +111,7 @@ If your program runs on a system without X11, write a class that implements
 open_windows_with((title, width, height) => MyWindow.open(title, width, height))
 ```
 
-If your windows can be `SHARP` or `RESIZABLE`, use a function with a fourth argument,
+If your windows have any of these features, use a function with a fourth argument,
 which is the list of features.
 
 `open_window` then uses that function. To leave the X11 window out of the
@@ -270,7 +279,7 @@ wide if the window's `scale` is 2.
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
 display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`. To test with a larger scale, assign its `scale`. Write your program as a function that takes a `Window`,
+your program shows it in `frames`, and each thumbnail in `thumbnails`. To test with a larger scale, assign its `scale`. Write your program as a function that takes a `Window`,
 and a test can call it with one of these.
 
 It also compiles for wasm. On wasm, `open_window` always returns
