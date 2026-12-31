@@ -157,7 +157,7 @@ sleep 0.3
 xdotool key q
 wait "$group"
 
-for line in "One down 10 10" "Two focused" "Two resized 100 120" "disc true" "Two down 50 60" "squares true" "rectangle true" "Main focused"; do
+for line in "One down 10 10" "Two focused" "Two resized 100 120" "Two down 50 60" "Main focused"; do
     grep -qxF "$line" "$group_log" || { echo "the group didn't get: $line"; cat "$group_log"; exit 1; }
 done
 

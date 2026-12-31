@@ -1,0 +1,34 @@
+use default
+use Gui
+use Raster.AREA
+use Raster.IMAGE
+
+// Draws a picture that is only solid where a function says so.
+picture(width: int, height: int, is_solid: (int, int) -> bool) -> IMAGE is
+    let image = IMAGE(width, height)
+
+    for y in 0..height do
+        for x in 0..width do
+            image.alpha(if is_solid(x, y) then 128ub else 127ub fi)
+            image.set_pixel(x, y)
+        od
+    od
+
+    return image
+si
+
+@test()
+a_scripted_window_keeps_the_alpha_of_its_pictures() is
+    let window = SCRIPTED_WINDOW(4, 2, [])
+    let image = picture(4, 2, (x, _) => x < 2)
+
+    window.present(image)
+    image.alpha(9ub)
+    image.set_pixel(0, 0)
+    image.set_pixel(3, 1)
+    window.present(image, AREA(0, 0, 2, 1))
+
+    let frame = window.frames[1]
+
+    assert frame.alpha_at(0, 0) == 9ub /\ frame.alpha_at(1, 0) == 128ub /\ frame.alpha_at(3, 1) == 127ub
+si
