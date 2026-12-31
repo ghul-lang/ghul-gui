@@ -34,7 +34,7 @@ si
 
 @test()
 a_group_gives_the_events_of_all_its_windows() is
-    let group = group_of([Event.FOCUSED, Event.UNFOCUSED], [[Event.MOVED(1, 2), Event.MOVED(3, 4)], []])
+    let group = group_of([Event.FOCUSED], [[Event.MOVED(1, 2), Event.MOVED(3, 4)], []])
     let one = open(group, "one"), two = open(group, "two")
     let taken = LIST[string]()
 
@@ -51,8 +51,8 @@ a_group_gives_the_events_of_all_its_windows() is
         taken.add("{if window == one then "one" elif window == two then "two" else "main" fi}")
     od
 
-    // They take turns.
-    assert taken |> join(" ") =~ "main one two main one" else "{taken}"
+    // They take turns, and the last event waits for all of them.
+    assert taken |> join(" ") =~ "main one two one" else "{taken}"
 si
 
 @test()

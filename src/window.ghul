@@ -1,5 +1,6 @@
 namespace Gui is
     use Collections.LIST
+    use Ghul.Pipes.any
     use Raster.AREA
     use Raster.IMAGE
 
@@ -226,7 +227,9 @@ namespace Gui is
     /// events and keeps the pictures it is shown.
     ///
     /// Once the events run out, every later one is `Event.CLOSE`. An
-    /// `Event.RESIZED` changes its size.
+    /// `Event.RESIZED` changes its size. In a `WindowGroup`, the `Event.CLOSE`
+    /// comes when the windows that this one opened don't have any events left
+    /// either.
     class SCRIPTED_WINDOW(width: int public, height: int public, events: Collections.Iterable[Event]): Window is
         _waiting: Collections.QUEUE[Event]
 
@@ -401,7 +404,11 @@ namespace Gui is
         si
 
         next_event(wait_ms: int) -> Event? =>
-            if _is_other /\ _waiting.count == 0 then null else next_event() fi
+            if _waiting.count == 0 /\ (_is_other \/ others |> any(w => !w.is_closed /\ w._waiting.count > 0)) then
+                null
+            else
+                next_event()
+            fi
 
         dispose() is
             is_closed = true
