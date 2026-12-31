@@ -117,9 +117,9 @@ draw something to close it with.
 ### windows that aren't rectangles
 
 To give a `FRAMELESS` window another shape, such as that of a round clock, ask for the
-feature `TRANSPARENT` too. The window is then only there where the pixels of its picture
-have an alpha of 128 or more. Elsewhere, the user sees what is behind it, and a click goes
-to that. This makes a round window:
+feature `TRANSPARENT` too. Only the pixels of its picture that have an alpha of 128
+or more are then on the screen. Around them, the user sees what is behind the window, and a
+click goes to that. This makes a round window:
 
 ```ghul
 image.alpha(0ub)
