@@ -3,7 +3,8 @@
 # Builds the examples and uses them on a virtual display. In greeter it makes
 # the window larger, checks that the name's field is wider, types a name, checks
 # that the field shows it, copies and pastes, presses Greet, then Quit, then Yes.
-# In triangle it checks the color in the middle of the window, then presses
+# In tests/group it drags, moves, resizes and closes windows of a group. In triangle
+# it checks the color in the middle of the window, then presses
 # Escape. Passes if each program then exits by itself with status 0. Needs ghul,
 # Xvfb, xdotool and ImageMagick, and uses xclip if it is installed.
 
@@ -13,11 +14,13 @@ cd "$(dirname "$0")/../examples"
 (cd greeter && ghul build --target llvm)
 (cd triangle && ghul build --target llvm)
 (cd ../tests/clipboard && ghul build)
+(cd ../tests/group && ghul build)
 long=$(mktemp)
+group_log=$(mktemp)
 
 exec 3< <(exec Xvfb -displayfd 1 -screen 0 640x480x24 2>/dev/null)
 xvfb=$!
-trap 'kill $xvfb 2>/dev/null || true; rm -f "$long"' EXIT
+trap 'kill $xvfb 2>/dev/null || true; rm -f "$long" "$group_log"' EXIT
 read -r number <&3
 export DISPLAY=":$number"
 
@@ -101,6 +104,43 @@ click 165 128
 
 wait "$greeter"
 echo "greeter ran and quit"
+
+# Without a window manager, a window only gets the keyboard if this gives it that,
+# and the user can't drag it.
+timeout 30 ../tests/group/out/native/group-test > "$group_log" &
+group=$!
+
+last=$(timeout 10 xdotool search --sync --onlyvisible --name '^Two$')
+sleep 1
+
+place() {
+    xdotool getwindowgeometry "$last" | tr -s ' \n' ' '
+}
+
+xdotool mousemove 210 110 click 1
+xdotool windowfocus "$last"
+sleep 0.3
+[[ "$(place)" == *"240,140"*"100x80"* ]] || { echo "the window opened in the wrong place: $(place)"; exit 1; }
+
+for key in m g; do
+    xdotool key "$key"
+    sleep 0.3
+done
+
+[[ "$(place)" == *"400,300"*"100x120"* ]] || { echo "the window didn't move or get larger: $(place)"; exit 1; }
+
+xdotool key c
+sleep 0.3
+xdotool windowfocus "$(xdotool search --name '^Main$')"
+sleep 0.3
+xdotool key q
+wait "$group"
+
+for line in "One down 10 10" "Two focused" "Two resized 100 120" "Main focused"; do
+    grep -qxF "$line" "$group_log" || { echo "the group didn't get: $line"; cat "$group_log"; exit 1; }
+done
+
+echo "a group of windows moved, got larger and closed"
 
 timeout 30 triangle/out/llvm/triangle &
 triangle=$!

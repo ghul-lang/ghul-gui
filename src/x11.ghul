@@ -156,10 +156,27 @@ namespace Gui is
         @extern("libX11.so.6", "XSetErrorHandler")
         put_back_error_handler(handler: word) -> word static;
 
+        @extern("libX11.so.6", "XMoveWindow")
+        move_window(display: word, window: word, x: int, y: int) -> int static;
+        @extern("libX11.so.6", "XResizeWindow")
+        resize_window(display: word, window: word, width: uint, height: uint) -> int static;
+        @extern("libX11.so.6", "XRaiseWindow")
+        raise_window(display: word, window: word) -> int static;
+        @extern("libX11.so.6", "XTranslateCoordinates")
+        translate(display: word, from: word, to: word, x: int, y: int, to_x: int ref, to_y: int ref, child: word ref) -> int static;
+        @extern("libX11.so.6", "XUngrabPointer")
+        release_pointer(display: word, time: word) -> int static;
+        @extern("libX11.so.6", "XDisplayWidth")
+        display_width(display: word, screen: int) -> int static;
+        @extern("libX11.so.6", "XDisplayHeight")
+        display_height(display: word, screen: int) -> int static;
+
         @extern("libc", "calloc")
         allocate(count: uword, size: uword) -> uint ptr static;
         @extern("libc", "poll")
         poll(files: _POLL ref, count: uword, wait_ms: int) -> int static;
+        @extern("libc", "poll")
+        poll_all(files: ARRAY[ubyte], count: uword, wait_ms: int) -> int static;
 
         init() is si
     si
@@ -193,7 +210,10 @@ namespace Gui is
         _BUTTON_DOWN: int static => 4
         _BUTTON_UP: int static => 5
         _MOTION: int static => 6
+        _FOCUS_IN: int static => 9
+        _FOCUS_OUT: int static => 10
         _EXPOSE: int static => 12
+        _MAPPED: int static => 19
         _CONFIGURE: int static => 22
         _MESSAGE: int static => 33
         _DESTROYED: int static => 17
@@ -214,6 +234,8 @@ namespace Gui is
         _PART: int static => 200_000
 
         _ATOM: word static => 4w
+        _CARDINAL: word static => 6w
+        _WINDOW: word static => 33w
 
         display: word protected
         screen: int protected
@@ -221,6 +243,27 @@ namespace Gui is
         _close_message: word
         _is_resizable: bool
         _open: bool
+
+        // The size that a window has if the user can't change it. A window
+        // manager can still give it another, and the program isn't told of that.
+        _fixed_width: int
+        _fixed_height: int
+
+        // Where the window was when the program was last told.
+        _x: int
+        _y: int
+        _has_place: bool
+
+        // Whether it is on the screen. Until then, the window manager can have
+        // it in a place where it doesn't stay.
+        _is_mapped: bool
+
+        // Where on the screen the last button was pressed.
+        _pressed_x: int
+        _pressed_y: int
+
+        // The window's new place, if it got another size at the same time.
+        _moved: Event?
 
         _clipboard: word
         _utf8: word
@@ -262,6 +305,8 @@ namespace Gui is
 
         init(display: word, title: string, width: int, height: int, is_resizable: bool) is
             _is_resizable = is_resizable
+            _fixed_width = width
+            _fixed_height = height
             _sending = LIST[_X_SENDING]()
             self.display = display
             screen = _X.default_screen(display)
@@ -273,22 +318,12 @@ namespace Gui is
                 0, 0, uint(width), uint(height), 0u, 0uw, \0uw
             )
 
-            let hints mut = _X_SIZE_HINTS()
-
-            // The minimum size is given, and the maximum too if the user can't
-            // change the size.
-            hints.flags = if is_resizable then 16L else 48L fi
-            hints.min_width = width
-            hints.max_width = width
-            hints.min_height = height
-            hints.max_height = height
-
-            _X.set_size_hints(display, window, hints ref)
+            _give_size_hints(null)
             _X.set_title(display, window, title)
 
-            // Keys, buttons, pointer motion, exposure and changes of size and
-            // of properties.
-            _X.select_input(display, window, 1L | 2L | 4L | 8L | 64L | 32768L | 4194304L | if is_resizable then 131072L else 0L fi)
+            // Keys, buttons, pointer motion, exposure, changes of size and place,
+            // the keyboard's focus and changes of properties.
+            _X.select_input(display, window, 1L | 2L | 4L | 8L | 64L | 32768L | 131072L | 2097152L | 4194304L)
 
             let close_message mut = _X.intern_atom(display, "WM_DELETE_WINDOW", 0)
 
@@ -302,6 +337,140 @@ namespace Gui is
             _property = _X.intern_atom(display, "GHUL_GUI_PASTED", 0)
 
             _open = true
+        si
+
+        // Tells the window manager the minimum size, and the maximum too if the user
+        // can't change the size.
+        //
+        // - place: where the program puts the window, if it does
+        _give_size_hints(place: (x: int, y: int)?) is
+            let hints mut = _X_SIZE_HINTS()
+
+            hints.flags = (if _is_resizable then 16L else 48L fi) | if place? then 5L else 0L fi
+            hints.min_width = _fixed_width
+            hints.max_width = _fixed_width
+            hints.min_height = _fixed_height
+            hints.max_height = _fixed_height
+
+            if place? then
+                hints.x = place.x
+                hints.y = place.y
+            fi
+
+            _X.set_size_hints(display, window, hints ref)
+        si
+
+        // Asks the window manager to leave out the frame.
+        leave_out_frame() is
+            let motif_hints = _X.intern_atom(display, "_MOTIF_WM_HINTS", 0)
+
+            _X.change_property(display, window, motif_hints, motif_hints, 32, 0, _bytes_of([2w, 0w, 0w, 0w, 0w]), 5)
+        si
+
+        // Says which window this one belongs to.
+        belong_to(leader: word) is
+            _X.change_property(display, window, _X.intern_atom(display, "WM_CLIENT_LEADER", 0), _WINDOW, 32, 0, _bytes_of([leader]), 1)
+        si
+
+        // Puts the window in a place before it is mapped.
+        open_at(x: int, y: int) is
+            _x = x
+            _y = y
+            _has_place = true
+            _give_size_hints((x = x, y = y))
+            _X.move_window(display, window, x, y)
+        si
+
+        screen_size: (width: int, height: int) =>
+            (width = _X.display_width(display, screen), height = _X.display_height(display, screen))
+
+        move_to(x: int, y: int) is
+            // The program knows that the window is there, so it is only told if it
+            // is in another place.
+            _x = x
+            _y = y
+            _has_place = true
+            _X.move_window(display, window, x, y)
+            _X.flush(display)
+        si
+
+        start_drag() is
+            _X.release_pointer(display, 0w)
+
+            // 8 is a move, and the last 1 says that this isn't a pager.
+            _ask_manager("_NET_WM_MOVERESIZE", [word(uint(_pressed_x)), word(uint(_pressed_y)), 8w, 1w, 1w])
+        si
+
+        to_front() is
+            _X.raise_window(display, window)
+            _ask_manager("_NET_ACTIVE_WINDOW", [1w, 0w, 0w, 0w, 0w])
+        si
+
+        change_size(width: int, height: int) is
+            if width <= 0 \/ height <= 0 then
+                throw Ghul.ArgumentException("a window can't be {width} by {height}")
+            fi
+
+            _fixed_width = width
+            _fixed_height = height
+            _give_size_hints(null)
+            _X.resize_window(display, window, uint(width), uint(height))
+            _X.flush(display)
+        si
+
+        // Sends the window manager a message, which it can ignore.
+        _ask_manager(what: string, numbers: word[]) is
+            let event mut = _X_EVENT()
+
+            // These are the message's type and format, and what it says.
+            event.type = _MESSAGE
+            event.display = display
+            event.window = window
+            event.root = _X.intern_atom(display, what, 0)
+            event.child = 32w
+            event.time = numbers[0]
+            event.x = int(uint(numbers[1]))
+            event.root_x = int(uint(numbers[2]))
+            event.state = uint(numbers[3])
+            event.pad_11 = numbers[4]
+
+            _X.send_event(display, _X.root_window(display, screen), 0, 1048576L | 524288L, event ref)
+            _X.flush(display)
+        si
+
+        // Returns an event if the window is in another place now.
+        _new_place() -> Event? is
+            if !_is_mapped then
+                return null
+            fi
+
+            let x mut = 0, y mut = 0, child mut = 0w
+
+            _X.translate(display, window, _X.root_window(display, screen), 0, 0, x ref, y ref, child ref)
+
+            if _has_place /\ x == _x /\ y == _y then
+                return null
+            fi
+
+            _has_place = true
+            _x = x
+            _y = y
+
+            return Event.MOVED(x, y)
+        si
+
+        // Returns the events for a change of size or place, of which the second one
+        // stays in `_moved`.
+        _configured(event: _X_EVENT) -> Event? is
+            let resized = _new_size(event)
+
+            if resized? then
+                _moved = _new_place()
+
+                return resized
+            fi
+
+            return _new_place()
         si
 
         map() is
@@ -326,6 +495,8 @@ namespace Gui is
 
             if new_width == width /\ new_height == height then
                 return null
+            elif !_is_resizable /\ (new_width != _fixed_width \/ new_height != _fixed_height) then
+                return null
             fi
 
             width = new_width
@@ -347,6 +518,12 @@ namespace Gui is
             let until = Time.Stopwatch.start_new()
 
             do
+                if let moved = _moved then
+                    _moved = null
+
+                    return moved
+                fi
+
                 while _X.pending(display) > 0 do
                     let event mut = _X_EVENT()
 
@@ -372,6 +549,26 @@ namespace Gui is
             od
         si
 
+        // Waits until one of the windows has something to read.
+        wait_for_events(windows: Collections.List[Window], wait_ms: int) is
+            // Each is the number of a connection, and then a flag that asks for
+            // something to read.
+            let files = LIST[word]()
+
+            for window in windows do
+                if let other: _X11_BASE = window then
+                    // This also sends what is waiting to be sent.
+                    if other._moved? \/ _X.pending(other.display) > 0 then
+                        return
+                    fi
+
+                    files.add(word(_X.connection_number(other.display)) | (1w << 32))
+                fi
+            od
+
+            _X.poll_all(_bytes_of(files), uword(files.count), wait_ms)
+        si
+
         _known(event: _X_EVENT) -> Event? is
             if event.type == _PROPERTY then
                 _property_changed(event)
@@ -388,7 +585,11 @@ namespace Gui is
 
                 return null
             elif event.type == _CONFIGURE then
-                return _new_size(event)
+                return _configured(event)
+            elif event.type == _MAPPED then
+                _is_mapped = true
+
+                return _new_place()
             elif event.type == _SELECTION_REQUEST then
                 _give_copied(event)
 
@@ -401,6 +602,11 @@ namespace Gui is
                 return null
             fi
 
+            if event.type == _BUTTON_DOWN then
+                _pressed_x = event.root_x
+                _pressed_y = event.root_y
+            fi
+
             let button = int(event.detail)
 
             return
@@ -410,6 +616,10 @@ namespace Gui is
                 when _BUTTON_DOWN then Event.POINTER_DOWN(event.x, event.y, button)
                 when _BUTTON_UP then Event.POINTER_UP(event.x, event.y, button)
                 when _MOTION then Event.POINTER_MOVE(event.x, event.y)
+                // While a key or a button is grabbed, the window only seems to lose
+                // the keyboard. The low half of root says that.
+                when _FOCUS_IN then if (event.root & 3w) == 1w \/ (event.root & 3w) == 2w then null else Event.FOCUSED fi
+                when _FOCUS_OUT then if (event.root & 3w) == 1w \/ (event.root & 3w) == 2w then null else Event.UNFOCUSED fi
                 when _MESSAGE then if event.time == _close_message then Event.CLOSE else null fi
                 else null
                 esac
@@ -712,14 +922,36 @@ namespace Gui is
         // since.
         _shown: IMAGE?
 
-        open(title: string, width: int, height: int, is_resizable: bool) -> Ghul.Result[Window, IO.Error] static =>
-            _X11_BASE.connect(width, height) &|> _opened(title, width, height, is_resizable)
+        open(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] static =>
+            _X11_BASE.connect(width, height) &|> _opened(title, width, height, features, null, 0w)
 
-        _opened(display: word, title: string, width: int, height: int, is_resizable: bool) -> Window static =>
-            _X11_WINDOW(display, title, width, height, is_resizable)
+        _opened(
+            display: word, title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?, leader: word
+        ) -> Window static =>
+            _X11_WINDOW(display, title, width, height, features, place, leader)
 
-        init(display: word, title: string, width: int, height: int, is_resizable: bool) is
-            super.init(display, title, width, height, is_resizable)
+        open_another(
+            title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?
+        ) -> Ghul.Result[Window, IO.Error] =>
+            _X11_BASE.connect(width, height) &|> _opened(title, width, height, features, place, window)
+
+        // - leader: the window that this one belongs to, or 0
+        init(
+            display: word, title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?, leader: word
+        ) is
+            super.init(display, title, width, height, features |> any(f => f == WindowFeature.RESIZABLE))
+
+            if features |> any(f => f == WindowFeature.FRAMELESS) then
+                leave_out_frame()
+            fi
+
+            if place? then
+                open_at(place.x, place.y)
+            fi
+
+            if leader != 0w then
+                belong_to(leader)
+            fi
 
             _gc = _X.default_gc(display, screen)
             _make_image()
@@ -750,6 +982,15 @@ namespace Gui is
                 (_pixels + word(i))! = 0x00FFFFFFu
             od
         si
+
+        workspace: (width: int, height: int)? => screen_size
+
+        move(x: int, y: int) is move_to(x, y) si
+        drag() is start_drag() si
+        raise() is to_front() si
+        resize(width: int, height: int) is change_size(width, height) si
+
+        wait_for_any(windows: Collections.List[Window], wait_ms: int) is wait_for_events(windows, wait_ms) si
 
         copy(text: string) -> IO.Error? => put_on_clipboard(text)
 
@@ -819,5 +1060,5 @@ namespace Gui is
     // A screen with many pixels doesn't make an X11 window larger, so `SHARP`
     // doesn't change anything here.
     _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
-        _X11_WINDOW.open(title, width, height, features |> any(f => f == WindowFeature.RESIZABLE))
+        _X11_WINDOW.open(title, width, height, features)
 si

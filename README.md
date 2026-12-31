@@ -73,7 +73,8 @@ pixels too. [examples/greeter](examples/greeter) is a longer version. To run it,
 - `dispose()` closes the window. `use` calls it for you.
 
 An `Event` is `KEY_DOWN`, `KEY_UP`, `POINTER_MOVE`, `POINTER_DOWN`,
-`POINTER_UP`, `SCROLL`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED` or `CLOSE`. Positions are in pixels from the top left corner. The
+`POINTER_UP`, `SCROLL`, `RESIZED`, `THUMBNAIL`, `MINIMIZED`, `RESTORED`, `FOCUSED`,
+`UNFOCUSED`, `MOVED` or `CLOSE`. Positions are in pixels from the top left corner. The
 window stays open after a `CLOSE` event until the program closes it.
 
 When the user turns the mouse wheel, you get a `POINTER_DOWN` and a `POINTER_UP` with
@@ -106,7 +107,50 @@ something new to show. The system doesn't scale it, so you can leave out details
 are too small to see. You get a `MINIMIZED` event when the user can only see the
 thumbnail, and `RESTORED` when they can see the window again.
 
+- `FRAMELESS`: the window is only its picture, without a title bar or a border.
+
+The user can't move or close a `FRAMELESS` window with the mouse unless your program
+helps. When they press the left button on the part that you want them to drag it by,
+call `drag()`. The window then follows the pointer until they let go. You can also
+draw something to close it with.
+
+Your program can change a window too:
+
+- `move(x, y)` moves it. The position is that of the picture's top left corner on the
+  screen. You get a `MOVED` event when the window is in a place that you didn't choose,
+  such as after the user has dragged it. `workspace` is the size of the part of the
+  screen that windows can be in, or null.
+- `resize(width, height)` changes its size. Draw the new picture when you get
+  `RESIZED`.
+- `raise()` brings it to the front and gives it the keyboard.
+
+You get `FOCUSED` when the window has the keyboard, and `UNFOCUSED` when it doesn't
+any more.
+
 A `Form` does what `RESIZABLE`, `SHARP` and `takes_scroll` need for you.
+
+## several windows
+
+To open more than one window, make a `WindowGroup` from the first one. It waits for all
+of them at once:
+
+```ghul
+let group = use WindowGroup(open_window("Notes", 300, 60)!)
+let note = group.open("Note", 160, 160, [WindowFeature.FRAMELESS], (x = 40, y = 40))!
+
+do
+    let (window, event) = group.next_event()
+
+    if event =~ Event.CLOSE then
+        break
+    fi
+od
+```
+
+The user brings each window to the front by itself, but if the system has a dock, the
+windows of a group have one entry there. The last argument of `open` is where the
+window goes on the screen. If it is null, the system chooses. `close(window)` closes a
+window, and the group closes the rest when it is disposed.
 
 ## on another system
 
@@ -118,7 +162,8 @@ open_windows_with((title, width, height) => MyWindow.open(title, width, height))
 ```
 
 If your windows have any of these features, use a function with a fourth argument,
-which is the list of features.
+which is the list of features. For a `WindowGroup`, your class also needs `open_another`
+and `wait_for_any`.
 
 `open_window` then uses that function. To leave the X11 window out of the
 program, so that it doesn't need `libX11`, add this to your `ghul-project.json`:
@@ -404,12 +449,13 @@ the user makes the window wider. Its tests are in
 ## testing a program
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
-display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`, and each thumbnail in `thumbnails`. To test
-with a larger scale, assign its `scale`. To test with another size of text, assign
-its `text_height`. To test copying and pasting, assign and read its `clipboard`. Write your
-program as a function that takes a `Window`, and a
-test can call it with one of these.
+display. It returns the events you give it, then `CLOSE`. It records each
+picture your program shows it in `frames`, and each thumbnail in `thumbnails`.
+To test with a larger scale, assign its `scale`. To test with another size of
+text, assign its `text_height`. If your program opens a `WindowGroup`, the
+windows are in `others`. Assign `on_open` to give them events. To test copying
+and pasting, assign and read its `clipboard`. Write your program as a function
+that takes a `Window`, and a test can call it with one of these.
 
 A form draws once for several steps of the wheel, so `frames` has the
 picture after the last step only if you add another event after it, such as a

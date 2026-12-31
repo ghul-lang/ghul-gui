@@ -1,5 +1,6 @@
 namespace Gui is
     use Collections.LIST
+    use Ghul.Pipes.any
     use Raster.AREA
     use Raster.IMAGE
 
@@ -18,6 +19,10 @@ namespace Gui is
         /// makes one from the window's picture. The window sends
         /// `Event.THUMBNAIL`, `Event.MINIMIZED` and `Event.RESTORED`.
         THUMBNAIL,
+        /// The window is only its picture, without a title bar or a border. The
+        /// user then can't move it or close it with the mouse, unless you call
+        /// `drag` and draw something to close it with.
+        FRAMELESS,
     si
 
     /// A window that shows a picture and reports what the user does.
@@ -43,6 +48,58 @@ namespace Gui is
         /// without a height has this one. It is 20 unless the system has
         /// another.
         text_height: int => 20
+
+        /// How large the part of the screen is that windows can be in, in the
+        /// pixels that `move` counts in. It is null if the window can't tell.
+        workspace: (width: int, height: int)? => null
+
+        /// Moves the window. If the user couldn't reach it there, the system can
+        /// put it in another place, and the window then sends `Event.MOVED`.
+        ///
+        /// This doesn't do anything if the system doesn't let programs move their
+        /// windows.
+        ///
+        /// - x, y: where the top left corner of its picture goes on the screen,
+        ///   counted in the picture's pixels from the top left corner of the
+        ///   screen
+        move(x: int, y: int) is si
+
+        /// Lets the user drag the window by its picture, as they can by a title
+        /// bar. Call this when the window has sent `Event.POINTER_DOWN` for the
+        /// left button. The window follows the pointer until the user lets go. It
+        /// doesn't send `Event.POINTER_UP` for that, but it does send
+        /// `Event.MOVED`.
+        drag() is si
+
+        /// Brings the window to the front and gives it the keyboard. Only do this
+        /// when the user has asked for something that the window shows.
+        raise() is si
+
+        /// Changes the window's size, also if the user can't. The window sends
+        /// `Event.RESIZED` when it has that size. It doesn't if the size is the
+        /// same, or if the system can't do it.
+        ///
+        /// - width, height: the size of its picture, in pixels
+        resize(width: int, height: int) is si
+
+        /// Opens another window, which belongs to the same group as this one. A
+        /// `WindowGroup` calls this. The result is `IO.Error.UNSUPPORTED` if this
+        /// kind of window can't do it.
+        ///
+        /// - title, width, height, features: as for `open_window`
+        /// - place: where it opens, as `move` takes it, or null for wherever the
+        ///   system puts it
+        open_another(
+            title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?
+        ) -> Ghul.Result[Window, IO.Error] =>
+            Ghul.Result.ERROR(IO.Error.UNSUPPORTED("this window can't open others"))
+
+        /// Waits until this window or one of its group has an event, for at most
+        /// `wait_ms`. It can return early, without one. A `WindowGroup` calls this.
+        ///
+        /// - windows: the windows to wait for, which `open_another` opened, and
+        ///   this one
+        wait_for_any(windows: Collections.List[Window], wait_ms: int) is si
 
         /// Shows an image, which has to be the size of the window. The image
         /// can be drawn on again straight away: what is shown is a copy.
@@ -170,7 +227,9 @@ namespace Gui is
     /// events and keeps the pictures it is shown.
     ///
     /// Once the events run out, every later one is `Event.CLOSE`. An
-    /// `Event.RESIZED` changes its size.
+    /// `Event.RESIZED` changes its size. In a `WindowGroup`, the `Event.CLOSE`
+    /// comes when the windows that this one opened don't have any events left
+    /// either.
     class SCRIPTED_WINDOW(width: int public, height: int public, events: Collections.Iterable[Event]): Window is
         _waiting: Collections.QUEUE[Event]
 
@@ -190,6 +249,39 @@ namespace Gui is
         /// paste, and read what the program copied.
         clipboard: string public
 
+        /// The size of the screen that the window tells the program. It is null
+        /// until a test assigns it.
+        workspace: (width: int, height: int)? public
+
+        /// Where the program has moved the window to, or opened it. It is null
+        /// until then.
+        place: (x: int, y: int)? public
+
+        /// How often the program has called `drag`, and `raise`.
+        drags: int
+        raises: int
+
+        /// Whether the program has closed the window.
+        is_closed: bool
+
+        /// The windows that the program has opened from this one, in order.
+        others: LIST[SCRIPTED_WINDOW]
+
+        /// Gives each window that the program opens from this one its events, or
+        /// null if it can't open. If this is null, they get none, and they don't
+        /// send `Event.CLOSE` for that.
+        ///
+        /// It is called with the window's title and its number, from 0.
+        on_open: ((string, int) -> Collections.Iterable[Event]?)? public
+
+        /// The title that the program opened the window with, if it did that from
+        /// another one. The features are those that it asked for.
+        title: string
+        features: WindowFeature[]
+
+        // Whether another window opened it, so that it has no last event.
+        _is_other: bool
+
         /// If you assign this, the window refuses to copy and paste, and gives
         /// this as the reason.
         clipboard_error: IO.Error? public
@@ -207,6 +299,56 @@ namespace Gui is
             scale = 1
             text_height = 20
             clipboard = ""
+            title = ""
+            features = []
+            others = LIST[SCRIPTED_WINDOW]()
+        si
+
+        /// Adds an event for the program to take later.
+        send(event: Event) is
+            _waiting.enqueue(event)
+        si
+
+        move(x: int, y: int) is
+            place = (x = x, y = y)
+        si
+
+        drag() is
+            drags = drags + 1
+        si
+
+        raise() is
+            raises = raises + 1
+        si
+
+        /// Sends `Event.RESIZED` after the events that are waiting.
+        resize(width: int, height: int) is
+            if width != self.width \/ height != self.height then
+                _waiting.enqueue(Event.RESIZED(width, height))
+            fi
+        si
+
+        open_another(
+            title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?
+        ) -> Ghul.Result[Window, IO.Error] is
+            let given = if on_open? then on_open(title, others.count) else [] fi
+
+            if !given? then
+                return Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the test doesn't let this window open"))
+            fi
+
+            let window = SCRIPTED_WINDOW(width * scale, height * scale, given)
+
+            window._is_other = true
+            window.title = title
+            window.features = features
+            window.scale = scale
+            window.text_height = text_height
+            window.workspace = workspace
+            window.place = place
+            others.add(window)
+
+            return Ghul.Result.OK(window)
         si
 
         copy(text: string) -> IO.Error? is
@@ -261,8 +403,15 @@ namespace Gui is
             return event
         si
 
-        next_event(wait_ms: int) -> Event? => next_event()
+        next_event(wait_ms: int) -> Event? =>
+            if _waiting.count == 0 /\ (_is_other \/ others |> any(w => !w.is_closed /\ w._waiting.count > 0)) then
+                null
+            else
+                next_event()
+            fi
 
-        dispose() is si
+        dispose() is
+            is_closed = true
+        si
     si
 si
