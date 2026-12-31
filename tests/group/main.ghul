@@ -2,7 +2,8 @@
 // for scripts/display-test.sh.
 //
 // A press of the left button in one of the others drags it. The keys m, r, g and
-// c move the last one, bring it to the front, make it larger and close it.
+// c move the last one, bring it to the front, make it larger and close it. The keys
+// o, s and w make it a disc, many small squares and a rectangle.
 use default
 use Gui
 
@@ -44,6 +45,14 @@ entry() -> int is
             when 'm' then last.move(400, 300)
             when 'r' then last.raise()
             when 'g' then last.resize(100, 120)
+            when 'o' then
+                let areas = areas_where(last.width, last.height, (x, y) => (x - 50) ** 2 + (y - 60) ** 2 <= 40 ** 2)
+
+                write_line("disc {last.set_shape(areas)}")
+            when 's' then
+                write_line("squares {last.set_shape(areas_where(last.width, last.height, (x, y) => x % 3 < 2 /\ y % 3 < 2))}")
+            when 'w' then
+                write_line("rectangle {last.set_shape([])}")
             when 'c' then group.close(last)
             when 'q' then return 0
             else

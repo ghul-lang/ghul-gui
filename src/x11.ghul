@@ -171,6 +171,13 @@ namespace Gui is
         @extern("libX11.so.6", "XDisplayHeight")
         display_height(display: word, screen: int) -> int static;
 
+        @extern("libX11.so.6", "XQueryExtension")
+        query_extension(display: word, name: string, code: int ref, first_event: int ref, first_error: int ref) -> int static;
+        // Adds a request to those that are waiting to be sent, and returns where
+        // the rest of it goes. The libraries for extensions send theirs with this.
+        @extern("libX11.so.6", "_XGetRequest")
+        add_request(display: word, type: ubyte, length: uword) -> uint ptr static;
+
         @extern("libc", "calloc")
         allocate(count: uword, size: uword) -> uint ptr static;
         @extern("libc", "poll")
@@ -232,6 +239,12 @@ namespace Gui is
         // How many bytes to put in a property at once. A longer text goes in
         // parts, because an X server can refuse a longer request.
         _PART: int static => 200_000
+
+        // The numbers of the requests of the extension for shapes, and how many
+        // areas go in one. Xlib keeps up to 16 KB of requests.
+        _SHAPE_RECTANGLES: uint static => 1u
+        _SHAPE_MASK: uint static => 2u
+        _SHAPE_PART: int static => 1000
 
         _ATOM: word static => 4w
         _CARDINAL: word static => 6w
@@ -416,6 +429,67 @@ namespace Gui is
             _give_size_hints(null)
             _X.resize_window(display, window, uint(width), uint(height))
             _X.flush(display)
+        si
+
+        // Whether these are areas that a shape can have, as `Window.set_shape` says.
+        _is_shape(areas: Collections.List[AREA]) -> bool is
+            for i in 0..areas.count do
+                let area = areas[i]
+
+                if area.left < 0 \/ area.top < 0 \/ area.width <= 0 \/ area.height <= 0 \/ area.width > width - area.left \/ area.height > height - area.top then
+                    return false
+                elif i > 0 then
+                    let before = areas[i - 1]
+                    let is_beside = before.top == area.top /\ before.height == area.height /\ before.left + before.width <= area.left
+
+                    if !is_beside /\ before.top + before.height > area.top then return false fi
+                fi
+            od
+
+            return true
+        si
+
+        // Gives the window a shape with the X server's extension for that. This
+        // writes the requests itself, so that programs don't need libXext.
+        change_shape(areas: Collections.List[AREA]) -> bool is
+            let code mut = 0, first_event mut = 0, first_error mut = 0
+
+            if _X.query_extension(display, "SHAPE", code ref, first_event ref, first_error ref) == 0 \/ !_is_shape(areas) then
+                return false
+            fi
+
+            if areas.count == 0 then
+                _add_request(code, [_SHAPE_MASK, 0u, uint(window), 0u, 0u])
+            fi
+
+            // The first request sets the shape, and later ones add to it.
+            for from in 0..(areas.count + _SHAPE_PART - 1) / _SHAPE_PART do
+                let request = [_SHAPE_RECTANGLES, if from == 0 then 0u else 1u fi, uint(window), 0u] |> LIST()
+
+                for area in areas |> skip(from * _SHAPE_PART) |> take(_SHAPE_PART) do
+                    request.add(uint(area.left) | (uint(area.top) << 16))
+                    request.add(uint(area.width) | (uint(area.height) << 16))
+                od
+
+                _add_request(code, request)
+            od
+
+            _X.flush(display)
+
+            return true
+        si
+
+        // Adds a request of an extension.
+        //
+        // - words: the request. The first one is only its number in the extension,
+        //   because Xlib writes the rest of that
+        @suppress("unsafe-pointer")
+        _add_request(code: int, words: Collections.List[uint]) is
+            let to = _X.add_request(display, ubyte(code), uword(words.count * 4))
+
+            to! = (to! & 0xFFFF00FFu) | (words[0] << 8)
+
+            for i in 1..words.count do (to + word(i))! = words[i] od
         si
 
         // Sends the window manager a message, which it can ignore.
@@ -917,6 +991,7 @@ namespace Gui is
         _gc: word
         _pixels: uint ptr
         _image: word
+        _is_frameless: bool
 
         // The image that `_pixels` is a copy of, except for what has changed
         // since.
@@ -941,7 +1016,9 @@ namespace Gui is
         ) is
             super.init(display, title, width, height, features |> any(f => f == WindowFeature.RESIZABLE))
 
-            if features |> any(f => f == WindowFeature.FRAMELESS) then
+            _is_frameless = features |> any(f => f == WindowFeature.FRAMELESS)
+
+            if _is_frameless then
                 leave_out_frame()
             fi
 
@@ -989,6 +1066,7 @@ namespace Gui is
         drag() is start_drag() si
         raise() is to_front() si
         resize(width: int, height: int) is change_size(width, height) si
+        set_shape(areas: Collections.List[AREA]) -> bool => _is_frameless /\ change_shape(areas)
 
         wait_for_any(windows: Collections.List[Window], wait_ms: int) is wait_for_events(windows, wait_ms) si
 
