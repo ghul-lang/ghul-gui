@@ -42,6 +42,18 @@ namespace Gui is
         /// The user restored the window. It shows the last picture that you
         /// gave to `present`, so draw it again if that is out of date.
         RESTORED
+        /// The window has the keyboard now. You get this when it opens too, if it
+        /// has it then.
+        FOCUSED
+        /// The window doesn't have the keyboard any more.
+        UNFOCUSED
+        /// The window is in a place on the screen that the program didn't choose:
+        /// the system opened it there, the user moved it, or the system didn't
+        /// put it exactly where the program asked.
+        ///
+        /// - x, y: where the top left corner of its picture is on the screen, as
+        ///   `move` takes it
+        MOVED(x: int, y: int)
         /// The user asked for the window to close. It stays open until the
         /// program closes it.
         CLOSE

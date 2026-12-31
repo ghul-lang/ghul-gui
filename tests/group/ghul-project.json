@@ -1,0 +1,10 @@
+{
+    "name": "group-test",
+    "targets": ["native"],
+    "sources": ["*.ghul"],
+    "llvm": { "link-mode": "dynamic" },
+    "dependencies": {
+        "ghul-runtime": { "version": ">=64.8.0" },
+        "ghul-gui": { "path": "../.." }
+    }
+}

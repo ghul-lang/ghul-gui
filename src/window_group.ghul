@@ -1,0 +1,109 @@
+namespace Gui is
+    use Collections.LIST
+
+    /// Several windows of one program, with one place to wait for what happens in
+    /// any of them. Each one is brought to the front and gets the keyboard by
+    /// itself. Where the system has a dock, they share an entry there.
+    ///
+    /// ```
+    /// let group = use WindowGroup(open_window("Notes", 300, 60)!)
+    /// let note = group.open("Note", 160, 160, [WindowFeature.FRAMELESS], (x = 40, y = 40))!
+    ///
+    /// do
+    ///     let (window, event) = group.next_event()
+    ///     ...
+    /// od
+    /// ```
+    ///
+    /// - main: the first window, whose title and picture the dock shows. The group
+    ///   closes it
+    class WindowGroup(main: Window public): Ghul.Disposable is
+        _windows: LIST[Window]
+
+        // Which window to look at first for the next event, so that one with many
+        // events doesn't keep the others waiting.
+        _next: int
+
+        init(..) is
+            _windows = LIST[Window]()
+            _windows.add(main)
+        si
+
+        /// The windows that are open, with the main one first.
+        windows: Collections.List[Window] => _windows
+
+        /// Opens a window in the group. The result is an error if the system can't
+        /// do that, or has a maximum number of windows and this is one more.
+        ///
+        /// - title, width, height, features: as for `open_window`
+        /// - place: where the top left corner of its picture goes on the screen, as
+        ///   `Window.move` takes it, or null for wherever the system puts it
+        open(
+            title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?
+        ) -> Ghul.Result[Window, IO.Error] is
+            let window = main.open_another(title, width, height, features, place)!
+
+            _windows.add(window)
+
+            return Ghul.Result.OK(window)
+        si
+
+        /// Closes a window of the group, but not the main one. Its events that are
+        /// waiting are lost.
+        close(window: Window) is
+            if window != main /\ _windows.contains(window) then
+                _windows.remove(window)
+                window.dispose()
+            fi
+        si
+
+        /// Waits for the next event of any window and takes it. Those of one window
+        /// come in order, but those of two windows can be exchanged.
+        next_event() -> (window: Window, event: Event) is
+            do
+                if let next = next_event(60_000) then
+                    return next
+                fi
+            od
+        si
+
+        /// Takes the next event of any window if there is one within `wait_ms`, and
+        /// gives null if there isn't.
+        ///
+        /// - wait_ms: how long to wait, in milliseconds. Zero doesn't wait
+        next_event(wait_ms: int) -> (window: Window, event: Event)? is
+            let until = Time.Stopwatch.start_new()
+
+            do
+                for i in 0.._windows.count do
+                    let at = (_next + i) % _windows.count
+                    let window = _windows[at]
+
+                    if let event = window.next_event(0) then
+                        _next = at + 1
+
+                        return (window = window, event = event)
+                    fi
+                od
+
+                let left = wait_ms - int(until.elapsed_milliseconds)
+
+                if left <= 0 then
+                    return null
+                fi
+
+                main.wait_for_any(_windows, left)
+            od
+        si
+
+        /// Closes all the windows.
+        dispose() is
+            let windows = LIST(_windows)
+
+            _windows.clear()
+            windows.reverse()
+
+            for window in windows do window.dispose() od
+        si
+    si
+si

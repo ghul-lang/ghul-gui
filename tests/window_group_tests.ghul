@@ -1,0 +1,109 @@
+use default
+use Gui
+
+// A group whose windows are given these events when they open.
+group_of(main: Event{}, others: Event{}[]) -> WindowGroup is
+    let window = SCRIPTED_WINDOW(80, 60, main)
+
+    window.on_open = (title, number) => if number < others.count then others[number] else null fi
+
+    return WindowGroup(window)
+si
+
+open(group: WindowGroup, title: string) -> SCRIPTED_WINDOW =>
+    cast SCRIPTED_WINDOW(group.open(title, 20, 10, [WindowFeature.FRAMELESS], (x = 3, y = 4))!)
+
+@test()
+a_group_opens_windows_where_the_program_asks() is
+    let group = group_of([], [[]])
+    let note = open(group, "note")
+
+    assert note.title =~ "note" /\ note.width == 20 /\ note.height == 10
+    assert note.features |> any(f => f == WindowFeature.FRAMELESS)
+    assert note.place! =~ (x = 3, y = 4)
+    assert group.windows.count == 2 /\ group.windows[0] == group.main /\ group.windows[1] == note
+si
+
+@test()
+a_group_says_when_a_window_cant_open() is
+    let group = group_of([], [])
+
+    assert !group.open("note", 20, 10, [], null)?
+    assert group.windows.count == 1
+si
+
+@test()
+a_group_gives_the_events_of_all_its_windows() is
+    let group = group_of([Event.FOCUSED, Event.UNFOCUSED], [[Event.MOVED(1, 2), Event.MOVED(3, 4)], []])
+    let one = open(group, "one"), two = open(group, "two")
+    let taken = LIST[string]()
+
+    two.send(Event.FOCUSED)
+
+    do
+        let (window, event) = group.next_event()
+
+        if event =~ Event.CLOSE then
+            assert window == group.main
+            break
+        fi
+
+        taken.add("{if window == one then "one" elif window == two then "two" else "main" fi}")
+    od
+
+    // They take turns.
+    assert taken |> join(" ") =~ "main one two main one" else "{taken}"
+si
+
+@test()
+a_group_waits_no_longer_than_it_is_asked_to() is
+    let group = WindowGroup(SCRIPTED_WINDOW(8, 6, [Event.FOCUSED]))
+
+    assert group.next_event(0)?
+    assert group.next_event(0)!.event =~ Event.CLOSE
+si
+
+@test()
+a_group_closes_its_windows() is
+    let group = group_of([], [[], []])
+    let one = open(group, "one"), two = open(group, "two")
+
+    group.close(one)
+    assert one.is_closed /\ !two.is_closed /\ group.windows.count == 2
+
+    // The main one stays until the group closes.
+    group.close(group.main)
+    assert group.windows.count == 2
+
+    group.dispose()
+    assert two.is_closed /\ cast SCRIPTED_WINDOW(group.main).is_closed
+si
+
+@test()
+a_scripted_window_keeps_what_the_program_asks_for() is
+    let window = SCRIPTED_WINDOW(80, 60, [])
+
+    window.move(5, 6)
+    window.drag()
+    window.raise()
+    window.resize(80, 60)
+    window.resize(40, 30)
+
+    assert window.place! =~ (x = 5, y = 6) /\ window.drags == 1 /\ window.raises == 1
+    assert window.width == 80
+    assert window.next_event() =~ Event.RESIZED(40, 30) /\ window.width == 40
+    assert window.next_event() =~ Event.CLOSE
+si
+
+@test()
+a_window_can_leave_all_of_this_out() is
+    let window: Window = PLAIN_WINDOW()
+
+    window.move(1, 2)
+    window.drag()
+    window.raise()
+    window.resize(1, 2)
+
+    assert !window.workspace?
+    assert !WindowGroup(window).open("other", 20, 10, [], null)?
+si

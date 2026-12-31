@@ -1,0 +1,54 @@
+// Opens a window and two others in its group, and writes what happens to each,
+// for scripts/display-test.sh.
+//
+// A press of the left button in one of the others drags it. The keys m, r, g and
+// c move the last one, bring it to the front, make it larger and close it.
+use default
+use Gui
+
+entry() -> int is
+    let group = use WindowGroup(open_window("Main", 120, 60)!)
+    let names = MAP[Window, string]()
+
+    let open = (name: string, x: int, y: int) is
+        let window = group.open(name, 100, 80, [WindowFeature.FRAMELESS], (x = x, y = y))!
+
+        names[window] = name
+        return window
+    si
+
+    names[group.main] = "Main"
+    open("One", 200, 100)
+
+    let last = open("Two", 240, 140)
+
+    write_line("the screen is {group.main.workspace}")
+
+    do
+        let (window, event) = group.next_event()
+        let name = names[window]
+
+        case event
+        when Event.CLOSE then
+            write_line("{name} close")
+            return 0
+        when Event.FOCUSED then write_line("{name} focused")
+        when Event.UNFOCUSED then write_line("{name} unfocused")
+        when moved: Event.MOVED then write_line("{name} moved {moved.x} {moved.y}")
+        when resized: Event.RESIZED then write_line("{name} resized {resized.width} {resized.height}")
+        when down: Event.POINTER_DOWN then
+            write_line("{name} down {down.x} {down.y}")
+            if window != group.main then window.drag() fi
+        when down: Event.KEY_DOWN then
+            case down.key.character
+            when 'm' then last.move(400, 300)
+            when 'r' then last.raise()
+            when 'g' then last.resize(100, 120)
+            when 'c' then group.close(last)
+            when 'q' then return 0
+            else
+            esac
+        else
+        esac
+    od
+si
