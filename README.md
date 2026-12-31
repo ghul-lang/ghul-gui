@@ -449,13 +449,13 @@ the user makes the window wider. Its tests are in
 ## testing a program
 
 `SCRIPTED_WINDOW(width, height, events)` is a window that doesn't need a
-display. It returns the events you give it, then `CLOSE`, and keeps each picture
-your program shows it in `frames`, and each thumbnail in `thumbnails`. To test
-with a larger scale, assign its `scale`. To test with another size of text, assign
-its `text_height`. If your program opens a `WindowGroup`, the windows are in `others`.
-Assign `on_open` to give them events. To test copying and pasting, assign and read its `clipboard`. Write your
-program as a function that takes a `Window`, and a
-test can call it with one of these.
+display. It returns the events you give it, then `CLOSE`. It records each
+picture your program shows it in `frames`, and each thumbnail in `thumbnails`.
+To test with a larger scale, assign its `scale`. To test with another size of
+text, assign its `text_height`. If your program opens a `WindowGroup`, the
+windows are in `others`. Assign `on_open` to give them events. To test copying
+and pasting, assign and read its `clipboard`. Write your program as a function
+that takes a `Window`, and a test can call it with one of these.
 
 A form draws once for several steps of the wheel, so `frames` has the
 picture after the last step only if you add another event after it, such as a
