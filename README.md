@@ -116,25 +116,24 @@ draw something to close it with.
 
 ### windows that aren't rectangles
 
-To give a `FRAMELESS` window another shape, such as that of a round clock, call
-`set_shape` with the parts of its picture to show. A click beside the shape goes to the
-window behind it. `areas_where` makes the list of parts from a function that you give
-it, which returns whether a pixel is in the shape:
+To give a `FRAMELESS` window another shape, such as that of a round clock, ask for the
+feature `TRANSPARENT` too. The window is then only there where the pixels of its picture
+have an alpha of 128 or more. Elsewhere, the user sees what is behind it, and a click goes
+to that. This makes a round window:
 
 ```ghul
-let radius = window.width / 2.0
-
-window.set_shape(areas_where(window.width, window.height, (x, y) =>
-    (x + 0.5 - radius) ** 2 + (y + 0.5 - radius) ** 2 <= radius ** 2))
+image.alpha(0ub)
+image.clear(40ub, 50ub, 60ub)
+image.alpha(255ub)
+image.color(40ub, 50ub, 60ub)
+image.disc(window.width / 2.0, window.height / 2.0, window.width / 2.0)
+window.present(image)
 ```
 
-Each pixel is in the shape or not, so its edge isn't smooth. Draw the picture a little
-past the edge in the same color, so that no other color shows there. When you get
-`RESIZED`, call `set_shape` again before `present`. To make the window a rectangle again,
-give `set_shape` an empty list.
-
-`set_shape` returns false if the system can't do this. The user then sees all of the
-picture.
+The edge of the window isn't smooth, because each pixel is there or not. Clear the image
+to the color of the edge, as above, so that no other color shows there. A system that
+can't do this shows all of the picture, so choose a color that looks right around the
+shape.
 
 ### changing a window
 

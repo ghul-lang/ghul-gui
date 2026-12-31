@@ -1,37 +1,31 @@
 namespace Gui is
     use Collections.LIST
     use Raster.AREA
+    use Raster.IMAGE
 
-    /// Returns the areas that have the pixels for which a function returns true,
-    /// for `Window.set_shape`. Lines that are the same share their areas.
-    ///
-    /// ```
-    /// // A disc that fills the window.
-    /// let radius = window.width / 2.0
-    ///
-    /// window.set_shape(areas_where(window.width, window.height, (x, y) =>
-    ///     (x + 0.5 - radius) ** 2 + (y + 0.5 - radius) ** 2 <= radius ** 2))
-    /// ```
-    ///
-    /// - width, height: the size of the window's picture
-    /// - is_in: called with each pixel
-    areas_where(width: int, height: int, is_in: (int, int) -> bool) -> LIST[AREA] is
+    // Returns the areas of a picture where its alpha is 128 or more, from top to
+    // bottom and then from left to right. Lines that are the same share their
+    // areas.
+    _solid_areas(image: IMAGE) -> LIST[AREA] is
         let areas = LIST[AREA]()
+        let pixels = image.pixels
+        let is_solid = (at: int) => pixels[at] >= 0x80000000u
 
         // Where the areas of the lines above this one start in the list, and where
         // each one is.
         let first mut = 0
         let above mut = LIST[(left: int, width: int)]()
 
-        for y in 0..height do
+        for y in 0..image.height do
             let line = LIST[(left: int, width: int)]()
+            let start = y * image.width
             let x mut = 0
 
-            while x < width do
-                if is_in(x, y) then
+            while x < image.width do
+                if is_solid(start + x) then
                     let left = x
 
-                    while x < width /\ is_in(x, y) do x = x + 1 od
+                    while x < image.width /\ is_solid(start + x) do x = x + 1 od
 
                     line.add((left = left, width = x - left))
                 else

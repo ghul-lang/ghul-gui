@@ -7,14 +7,31 @@
 use default
 use Gui
 
+// Shows a white picture in a window, with holes where a function returns false.
+draw(window: Window, is_solid: (int, int) -> bool) is
+    let image = Raster.IMAGE(window.width, window.height)
+
+    image.color(255ub, 255ub, 255ub)
+
+    for y in 0..window.height do
+        for x in 0..window.width do
+            image.alpha(if is_solid(x, y) then 255ub else 0ub fi)
+            image.set_pixel(x, y)
+        od
+    od
+
+    window.present(image)
+si
+
 entry() -> int is
     let group = use WindowGroup(open_window("Main", 120, 60)!)
     let names = MAP[Window, string]()
 
     let open = (name: string, x: int, y: int) is
-        let window = group.open(name, 100, 80, [WindowFeature.FRAMELESS], (x = x, y = y))!
+        let window = group.open(name, 100, 80, [WindowFeature.FRAMELESS, WindowFeature.TRANSPARENT], (x = x, y = y))!
 
         names[window] = name
+        draw(window, (_, _) => true)
         return window
     si
 
@@ -36,7 +53,9 @@ entry() -> int is
         when Event.FOCUSED then write_line("{name} focused")
         when Event.UNFOCUSED then write_line("{name} unfocused")
         when moved: Event.MOVED then write_line("{name} moved {moved.x} {moved.y}")
-        when resized: Event.RESIZED then write_line("{name} resized {resized.width} {resized.height}")
+        when resized: Event.RESIZED then
+            draw(window, (_, _) => true)
+            write_line("{name} resized {resized.width} {resized.height}")
         when down: Event.POINTER_DOWN then
             write_line("{name} down {down.x} {down.y}")
             if window != group.main then window.drag() fi
@@ -45,14 +64,9 @@ entry() -> int is
             when 'm' then last.move(400, 300)
             when 'r' then last.raise()
             when 'g' then last.resize(100, 120)
-            when 'o' then
-                let areas = areas_where(last.width, last.height, (x, y) => (x - 50) ** 2 + (y - 60) ** 2 <= 40 ** 2)
-
-                write_line("disc {last.set_shape(areas)}")
-            when 's' then
-                write_line("squares {last.set_shape(areas_where(last.width, last.height, (x, y) => x % 3 < 2 /\ y % 3 < 2))}")
-            when 'w' then
-                write_line("rectangle {last.set_shape([])}")
+            when 'o' then draw(last, (x, y) => (x - 50) ** 2 + (y - 60) ** 2 <= 40 ** 2)
+            when 's' then draw(last, (x, y) => x % 3 < 2 /\ y % 3 < 2)
+            when 'w' then draw(last, (_, _) => true)
             when 'c' then group.close(last)
             when 'q' then return 0
             else
