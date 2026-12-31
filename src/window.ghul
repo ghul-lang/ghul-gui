@@ -82,6 +82,23 @@ namespace Gui is
         /// - width, height: the size of its picture, in pixels
         resize(width: int, height: int) is si
 
+        /// Gives a `FRAMELESS` window a shape: only these parts of its picture
+        /// are on the screen, and a click anywhere else goes to what is behind
+        /// it. `areas_where` makes the areas, such as those of a disc. Without any
+        /// areas, the window is a rectangle again.
+        ///
+        /// After `Event.RESIZED`, call this again before you show a picture. The
+        /// window can be a rectangle until then.
+        ///
+        /// Returns false if the window can't have the shape, and then all of its
+        /// picture stays on the screen. So draw something that looks right in the
+        /// rest of the picture too.
+        ///
+        /// - areas: from top to bottom, and those at the same height from left to
+        ///   right. They can't overlap, and those that share a line have the
+        ///   same top and height
+        set_shape(areas: Collections.List[AREA]) -> bool => false
+
         /// Opens another window, which belongs to the same group as this one. A
         /// `WindowGroup` calls this. The result is `IO.Error.UNSUPPORTED` if this
         /// kind of window can't do it.
@@ -257,6 +274,10 @@ namespace Gui is
         /// until then.
         place: (x: int, y: int)? public
 
+        /// The areas that the program last gave `set_shape`, which is empty for a
+        /// rectangle.
+        shape: Collections.List[AREA]
+
         /// How often the program has called `drag`, and `raise`.
         drags: int
         raises: int
@@ -301,6 +322,7 @@ namespace Gui is
             clipboard = ""
             title = ""
             features = []
+            shape = []
             others = LIST[SCRIPTED_WINDOW]()
         si
 
@@ -319,6 +341,12 @@ namespace Gui is
 
         raise() is
             raises = raises + 1
+        si
+
+        set_shape(areas: Collections.List[AREA]) -> bool is
+            shape = LIST(areas)
+
+            return true
         si
 
         /// Sends `Event.RESIZED` after the events that are waiting.

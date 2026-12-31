@@ -1,0 +1,65 @@
+namespace Gui is
+    use Collections.LIST
+    use Raster.AREA
+
+    /// Returns the areas that have the pixels for which a function returns true,
+    /// for `Window.set_shape`. Lines that are the same share their areas.
+    ///
+    /// ```
+    /// // A disc that fills the window.
+    /// let radius = window.width / 2.0
+    ///
+    /// window.set_shape(areas_where(window.width, window.height, (x, y) =>
+    ///     (x + 0.5 - radius) ** 2 + (y + 0.5 - radius) ** 2 <= radius ** 2))
+    /// ```
+    ///
+    /// - width, height: the size of the window's picture
+    /// - is_in: called with each pixel
+    areas_where(width: int, height: int, is_in: (int, int) -> bool) -> LIST[AREA] is
+        let areas = LIST[AREA]()
+
+        // Where the areas of the lines above this one start in the list, and where
+        // each one is.
+        let first mut = 0
+        let above mut = LIST[(left: int, width: int)]()
+
+        for y in 0..height do
+            let line = LIST[(left: int, width: int)]()
+            let x mut = 0
+
+            while x < width do
+                if is_in(x, y) then
+                    let left = x
+
+                    while x < width /\ is_in(x, y) do x = x + 1 od
+
+                    line.add((left = left, width = x - left))
+                else
+                    x = x + 1
+                fi
+            od
+
+            let is_same mut = line.count > 0 /\ line.count == above.count
+
+            for i in 0..line.count do
+                if is_same /\ (line[i].left != above[i].left \/ line[i].width != above[i].width) then is_same = false fi
+            od
+
+            if is_same then
+                for i in first..areas.count do
+                    let area = areas[i]
+
+                    areas[i] = AREA(area.left, area.top, area.width, area.height + 1)
+                od
+            else
+                first = areas.count
+
+                for part in line do areas.add(AREA(part.left, y, part.width, 1)) od
+            fi
+
+            above = line
+        od
+
+        return areas
+    si
+si

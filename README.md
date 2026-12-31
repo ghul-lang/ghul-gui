@@ -114,6 +114,30 @@ helps. When they press the left button on the part that you want them to drag it
 call `drag()`. The window then follows the pointer until they let go. You can also
 draw something to close it with.
 
+### windows that aren't rectangles
+
+To give a `FRAMELESS` window another shape, such as that of a round clock, call
+`set_shape` with the parts of its picture to show. A click beside the shape goes to the
+window behind it. `areas_where` makes the list of parts from a function that you give
+it, which returns whether a pixel is in the shape:
+
+```ghul
+let radius = window.width / 2.0
+
+window.set_shape(areas_where(window.width, window.height, (x, y) =>
+    (x + 0.5 - radius) ** 2 + (y + 0.5 - radius) ** 2 <= radius ** 2))
+```
+
+Each pixel is in the shape or not, so its edge isn't smooth. Draw the picture a little
+past the edge in the same color, so that no other color shows there. When you get
+`RESIZED`, call `set_shape` again before `present`. To make the window a rectangle again,
+give `set_shape` an empty list.
+
+`set_shape` returns false if the system can't do this. The user then sees all of the
+picture.
+
+### changing a window
+
 Your program can change a window too:
 
 - `move(x, y)` moves it. The position is that of the picture's top left corner on the

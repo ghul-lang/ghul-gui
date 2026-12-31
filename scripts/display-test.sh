@@ -3,7 +3,7 @@
 # Builds the examples and uses them on a virtual display. In greeter it makes
 # the window larger, checks that the name's field is wider, types a name, checks
 # that the field shows it, copies and pastes, presses Greet, then Quit, then Yes.
-# In tests/group it drags, moves, resizes and closes windows of a group. In triangle
+# In tests/group it drags, moves, resizes and closes windows of a group, and gives one a shape. In triangle
 # it checks the color in the middle of the window, then presses
 # Escape. Passes if each program then exits by itself with status 0. Needs ghul,
 # Xvfb, xdotool and ImageMagick, and uses xclip if it is installed.
@@ -129,6 +129,27 @@ done
 
 [[ "$(place)" == *"400,300"*"100x120"* ]] || { echo "the window didn't move or get larger: $(place)"; exit 1; }
 
+# The window's pixels are white, and the screen behind it is black.
+pixel() {
+    echo $(import -window root -crop "1x1+$1+$2" -depth 8 rgb:- | od -An -tu1)
+}
+
+shape() {
+    xdotool key "$1"
+    sleep 0.3
+    [ "$(pixel 402 302) $(pixel 450 361) $(pixel 498 418)" = "$2" ] || {
+        echo "after $1, the window's pixels are $(pixel 402 302), $(pixel 450 361) and $(pixel 498 418), not $2"; exit 1; }
+}
+
+white="255 255 255" black="0 0 0"
+shape o "$black $white $black"
+# A click beside the disc isn't in the window.
+xdotool mousemove 405 305 click 1 mousemove 450 360 click 1
+sleep 0.3
+shape s "$black $black $black"
+[ "$(pixel 401 301) $(pixel 497 417)" = "$white $white" ] || { echo "the squares aren't in the window"; exit 1; }
+shape w "$white $white $white"
+
 xdotool key c
 sleep 0.3
 xdotool windowfocus "$(xdotool search --name '^Main$')"
@@ -136,9 +157,14 @@ sleep 0.3
 xdotool key q
 wait "$group"
 
-for line in "One down 10 10" "Two focused" "Two resized 100 120" "Main focused"; do
+for line in "One down 10 10" "Two focused" "Two resized 100 120" "disc true" "Two down 50 60" "squares true" "rectangle true" "Main focused"; do
     grep -qxF "$line" "$group_log" || { echo "the group didn't get: $line"; cat "$group_log"; exit 1; }
 done
+
+if grep -qxF "Two down 5 5" "$group_log"; then
+    echo "the window got a click outside its shape"
+    exit 1
+fi
 
 echo "a group of windows moved, got larger and closed"
 
