@@ -493,6 +493,27 @@ A form draws once for several steps of the wheel, so `frames` has the
 picture after the last step only if you add another event after it, such as a
 `POINTER_MOVE`.
 
+To use a whole program and see what it shows, without changing it and without a
+display, set the environment variable `GHUL_GUI_STEPS` to the path of a file with one
+step on each line:
+
+```
+down 60 300 1
+up 60 300 1
+key-down ENTER
+key-up ENTER
+wait 500
+picture after.png
+```
+
+`open_window` then opens a window that isn't on the screen. It takes the program's
+events from the file, and writes each picture as a PNG file in the same directory.
+After the last step it asks the program to close, and it ends the program if that
+doesn't close. It writes what happened to a file with the same name and `.report`
+after it.
+The doc comment of `use_window_steps` lists all the steps. Call that function to do
+the same from the program.
+
 It also compiles for wasm. On wasm, `open_window` always returns
 `IO.Error.UNSUPPORTED`. Under Node.js, `open_gl_window` returns it too.
 
