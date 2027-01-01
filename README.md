@@ -511,6 +511,13 @@ events from the file, and writes each picture as a PNG file in the same director
 After the last step it asks the program to close, and it ends the program if that
 doesn't close. It writes what happened to a file with the same name and `.report`
 after it.
+
+`open_window` uses the path in `GHUL_GUI_STEPS` and the names after `picture` as they
+are, without checking them. A name can be an absolute path or have `..` in it, and the
+picture then goes there. An existing file is overwritten. So whoever sets the variable can
+make the program read that file, and write PNG files and the report anywhere that the
+program is allowed to write.
+
 The doc comment of `use_window_steps` lists all the steps. Call that function to do
 the same from the program.
 

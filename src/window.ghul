@@ -271,6 +271,10 @@ namespace Gui is
     /// `picture NAME WIDTH HEIGHT`, `blank NAME` for a picture before the program has
     /// shown one, `closed STEPS` with the number of steps that were left, or `ended`.
     ///
+    /// The path and the names of the pictures are used as they are, so a name that is
+    /// an absolute path or has `..` in it writes a picture elsewhere, and an existing
+    /// file is overwritten.
+    ///
     /// It can't open more windows from that one. A wasm program can't use this.
     ///
     /// - path: the file, or null for the usual windows
