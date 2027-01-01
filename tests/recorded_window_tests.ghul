@@ -1,0 +1,84 @@
+@@IF.not.wasm()
+use default
+use Gui
+
+// Opens a window with these steps.
+with_steps(steps: string[], use_it: (Window) -> void) -> string is
+    let directory = "{IO.Path.get_temp_path()}/recorded-{Ghul.Random().next(1_000_000_000)}"
+    let path = "{directory}/steps"
+
+    IO.Directory.create_directory(directory)
+
+    try
+        IO.File.write_all_text(path, steps |> join("\n"))
+        use_window_steps(path)
+        use_it(open_window("Test", 20, 10)!)
+        return IO.File.read_all_text("{path}.report").trim().replace("\n", ", ")
+    finally
+        use_window_steps(null)
+        IO.Directory.delete(directory, true)
+    yrt
+si
+
+shown(event: Event?) -> string => if event? then "{event}" else "none" fi
+
+@test()
+the_steps_are_the_events() is
+    let events = LIST[string]()
+
+    with_steps(["move 1 2", "down 1 2 1", "up 1 2 1", "key-down 65 control", "key-up LEFT shift"], window is
+        let event mut = window.next_event()
+
+        while event !~ Event.CLOSE do
+            events.add(shown(event))
+            event = window.next_event()
+        od
+    si)
+
+    assert events |> list() =~ [
+        shown(Event.FOCUSED), shown(Event.POINTER_MOVE(1, 2)), shown(Event.POINTER_DOWN(1, 2, 1)), shown(Event.POINTER_UP(1, 2, 1)),
+        shown(Event.KEY_DOWN(IO.Key(IO.KeyCode.CHARACTER, 'A', false, true, false))),
+        shown(Event.KEY_UP(IO.Key(IO.KeyCode.LEFT, '\u0000', true, false, false)))
+    ] else "{events}"
+si
+
+@test()
+a_picture_is_taken_after_the_program_has_drawn() is
+    let report = with_steps(["down 1 2 1", "picture a.png", "picture b.png"], window is
+        let image = Raster.IMAGE(20, 10)
+
+        window.next_event()
+
+        // The program takes all its events, and then draws.
+        while window.next_event(0)? do od
+
+        window.present(image)
+        window.next_event()
+        window.dispose()
+    si)
+
+    assert report =~ "opened 20 10, picture a.png 20 10, picture b.png 20 10, closed 0" else report
+si
+
+@test()
+a_window_that_closes_early_gives_its_last_picture() is
+    let report = with_steps(["down 1 2 1", "wait 60000", "picture a.png"], window is
+        window.next_event()
+        window.present(Raster.IMAGE(20, 10))
+        window.dispose()
+    si)
+
+    assert report =~ "opened 20 10, picture a.png 20 10, closed 3" else report
+si
+
+@test()
+a_step_can_wait() is
+    with_steps(["wait 60", "key-down ENTER"], window is
+        let clock = Time.Stopwatch.start_new()
+
+        window.next_event()
+        assert !window.next_event(5)?
+        assert window.next_event() !~ Event.CLOSE
+        assert clock.elapsed_milliseconds >= 55L
+    si)
+si

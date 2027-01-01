@@ -1,0 +1,240 @@
+@@IF.not.wasm()
+
+namespace Gui is
+    use default
+    use Raster.AREA
+    use Raster.IMAGE
+    use IO.KeyCode
+
+    // A window that isn't on a screen. It takes its events from a file, and
+    // writes its pictures to files.
+    class _RECORDED_WINDOW(path: string): Window is
+        // How long a program that doesn't wait for events can go on after
+        // `Event.CLOSE`.
+        MAX_CLOSING_MS: int static => 1000
+
+        _path
+        _steps: Collections.QUEUE[string[]]
+        _events: Collections.QUEUE[Event]
+        _picture: IMAGE?
+        _clipboard: string
+        _clock: Time.Stopwatch
+
+        // When the step that waits began, or when the window asked the program to
+        // close it, in milliseconds.
+        _since: long?
+        _is_closing: bool
+        _is_closed: bool
+
+        // Whether the program has had the chance to draw what the last events
+        // changed.
+        _is_drawn: bool
+
+        width: int
+        height: int
+
+        init(.., width: int, height: int) is
+            self.width = width
+            self.height = height
+            _steps = Collections.QUEUE[string[]]()
+            _events = Collections.QUEUE[Event]([Event.FOCUSED])
+            _clipboard = ""
+            _clock = Time.Stopwatch.start_new()
+
+            for line in IO.File.read_all_text(path).split('\n') |> map(l => l.trim()) |> filter(l => l !~ "") do
+                _steps.enqueue(line.split(' '))
+            od
+
+            _report("opened {width} {height}")
+        si
+
+        present(image: IMAGE) is
+            _picture = image.copy()
+        si
+
+        present(image: IMAGE, area: AREA) is
+            present(image)
+        si
+
+        copy(text: string) -> IO.Error? is
+            _clipboard = text
+
+            return null
+        si
+
+        paste() -> Ghul.Result[string, IO.Error] => Ghul.Result.OK(_clipboard)
+
+        resize(width: int, height: int) is
+            if width != self.width \/ height != self.height then
+                _events.enqueue(Event.RESIZED(width, height))
+            fi
+        si
+
+        next_event() -> Event is
+            do
+                if let event = _next(null) then
+                    return event
+                fi
+            od
+        si
+
+        next_event(wait_ms: int) -> Event? => _next(wait_ms)
+
+        dispose() is
+            if _is_closed then
+                return
+            fi
+
+            _is_closed = true
+
+            // The program closed it before the end, so this is its last picture.
+            if let step = _steps |> find(s => s[0] =~ "picture") then
+                _write(step[1])
+            fi
+
+            _report("closed {_steps.count}")
+        si
+
+        // - wait_ms: how long the program waits for an event, or null for as long
+        //   as it takes
+        _next(wait_ms: int?) -> Event? is
+            if _events.count > 0 then
+                _is_drawn = false
+
+                let event = _events.dequeue()
+
+                if let resized: Event.RESIZED = event then
+                    width = resized.width
+                    height = resized.height
+                fi
+
+                return event
+            elif _steps.count == 0 then
+                return _close(wait_ms)
+            fi
+
+            let step = _steps.peek()
+
+            case step[0]
+            when "wait" then
+                let left = int(_number(step, 1) - _elapsed())
+
+                if left > 0 then
+                    return _pause(wait_ms, left)
+                fi
+
+                _since = null
+            when "picture" then
+                // A program can take all its events before it draws. It has done that
+                // once it got null, and a program that waits without a limit has drawn.
+                if wait_ms? /\ !_is_drawn then
+                    return _pause(wait_ms, wait_ms)
+                fi
+
+                _write(step[1])
+            else
+                _events.enqueue(_event(step))
+            esac
+
+            _steps.dequeue()
+
+            return _next(wait_ms)
+        si
+
+        _close(wait_ms: int?) -> Event? is
+            if !_is_closing then
+                _is_closing = true
+                _elapsed()
+                return Event.CLOSE
+            fi
+
+            let left = int(MAX_CLOSING_MS - _elapsed())
+
+            if wait_ms? /\ left > 0 then
+                return _pause(wait_ms, left)
+            fi
+
+            _report("ended")
+            Process.exit(0)
+            return null
+        si
+
+        // How long the current step has taken.
+        _elapsed() -> long is
+            let since = _since ?? _clock.elapsed_milliseconds
+
+            _since = since
+            return _clock.elapsed_milliseconds - since
+        si
+
+        _pause(wait_ms: int?, left: int) -> Event? is
+            let time = if wait_ms? then min(wait_ms, left) else left fi
+
+            if time > 0 then
+                Concurrency.sleep(time).wait()
+            fi
+
+            _is_drawn = true
+            return null
+        si
+
+        _write(name: string) is
+            if let picture = _picture then
+                picture.write(IO.Path.combine(IO.Path.get_directory_name(_path) ?? "", name))
+                _report("picture {name} {picture.width} {picture.height}")
+            else
+                _report("blank {name}")
+            fi
+        si
+
+        _report(line: string) is
+            IO.File.append_all_text("{_path}.report", "{line}\n")
+        si
+
+        _event(step: string[]) -> Event is
+            let x = () => _number(step, 1)
+            let y = () => _number(step, 2)
+
+            return
+                case step[0]
+                when "move" then Event.POINTER_MOVE(x(), y())
+                when "down" then Event.POINTER_DOWN(x(), y(), _number(step, 3))
+                when "up" then Event.POINTER_UP(x(), y(), _number(step, 3))
+                when "key-down" then Event.KEY_DOWN(_key(step))
+                when "key-up" then Event.KEY_UP(_key(step))
+                else throw Ghul.Exception("unknown step {step |> join(" ")}")
+                esac
+        si
+
+        _number(step: string[], at: int) -> int static =>
+            (
+                let number = if at < step.count then parse[int](step[at]) else null fi
+
+                assert number? else "a number is missing in {step |> join(" ")}"
+                number
+            )
+
+        _key(step: string[]) -> IO.Key static is
+            let has = (name: string) => step |> any(s => s =~ name)
+            let character = parse[int](step[1])
+
+            return IO.Key(
+                if character? then KeyCode.CHARACTER else _code(step[1]) fi,
+                char(character ?? 0),
+                has("shift"),
+                has("control"),
+                has("alt"))
+        si
+
+        _code(name: string) -> KeyCode static is
+            let found = [
+                KeyCode.ENTER, KeyCode.ESCAPE, KeyCode.BACKSPACE, KeyCode.TAB, KeyCode.INSERT, KeyCode.DELETE, KeyCode.UP, KeyCode.DOWN,
+                KeyCode.LEFT, KeyCode.RIGHT, KeyCode.HOME, KeyCode.END, KeyCode.PAGE_UP, KeyCode.PAGE_DOWN, KeyCode.F1, KeyCode.F2,
+                KeyCode.F3, KeyCode.F4, KeyCode.F5, KeyCode.F6, KeyCode.F7, KeyCode.F8, KeyCode.F9, KeyCode.F10, KeyCode.F11, KeyCode.F12
+            ] |> find(c => "{c}" =~ name)
+
+            assert found? else "unknown key {name}"
+            return found
+        si
+    si
+si

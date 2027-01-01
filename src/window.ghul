@@ -212,7 +212,9 @@ namespace Gui is
         let least = (width = Ghul.Math.min(width, min_size.width), height = Ghul.Math.min(height, min_size.height))
 
         return
-            if let opener = _opener then
+            if let steps = _steps_path ?? _steps_from_environment() then
+                _open_recorded(steps, width, height)
+            elif let opener = _opener then
                 opener(title, width, height, features, least)
             else
                 _open_window(title, width, height, features, least)
@@ -247,6 +249,54 @@ namespace Gui is
     ) is
         _opener = opener
     si
+
+    /// Has `open_window` open a window that isn't on a screen, which takes its
+    /// events from a file and writes pictures to files. A tool can then use a
+    /// program and see what it shows, without changing it. For the same without
+    /// calling this, set the environment variable `GHUL_GUI_STEPS` to the path.
+    ///
+    /// The file has one step on each line:
+    ///
+    /// - `move X Y`, `down X Y BUTTON`, `up X Y BUTTON`: an event of the pointer
+    /// - `key-down KEY`, `key-up KEY`: an event of a key. `KEY` is the number of a
+    ///   character, or the name of a `KeyCode`. `shift`, `control` and `alt` can
+    ///   follow it
+    /// - `wait MS`: lets time pass
+    /// - `picture NAME`: writes a PNG file of what the window shows, in the same
+    ///   directory as the steps
+    ///
+    /// After the last step, the window sends `Event.CLOSE`. If the program goes
+    /// on waiting for events, it is ended. The window writes what happened to a file
+    /// with `.report` after the path, one line for each: `opened WIDTH HEIGHT`,
+    /// `picture NAME WIDTH HEIGHT`, `blank NAME` for a picture before the program has
+    /// shown one, `closed STEPS` with the number of steps that were left, or `ended`.
+    ///
+    /// The path and the names of the pictures are used as they are, so a name that is
+    /// an absolute path or has `..` in it writes a picture elsewhere, and an existing
+    /// file is overwritten.
+    ///
+    /// It can't open more windows from that one. A wasm program can't use this.
+    ///
+    /// - path: the file, or null for the usual windows
+    use_window_steps(path: string?) is
+        _steps_path = path
+    si
+
+    _steps_path: string?
+
+    @IF.not.wasm()
+    _steps_from_environment() -> string? => Ghul.environment()["GHUL_GUI_STEPS"]
+
+    @IF.wasm()
+    _steps_from_environment() -> string? => null
+
+    @IF.not.wasm()
+    _open_recorded(path: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        Ghul.Result.OK(_RECORDED_WINDOW(path, width, height))
+
+    @IF.wasm()
+    _open_recorded(path: string, width: int, height: int) -> Ghul.Result[Window, IO.Error] =>
+        Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program can't take its window's events from a file"))
 
     _opener: ((string, int, int, WindowFeature[], (width: int, height: int)) -> Ghul.Result[Window, IO.Error])?
 
