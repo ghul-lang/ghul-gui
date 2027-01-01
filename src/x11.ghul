@@ -261,6 +261,10 @@ namespace Gui is
         _fixed_width: int
         _fixed_height: int
 
+        // The smallest size that the user can choose, or null if that is the
+        // size that the program gave the window last.
+        _min_size: (width: int, height: int)?
+
         // Where the window was when the program was last told.
         _x: int
         _y: int
@@ -359,9 +363,11 @@ namespace Gui is
             let hints mut = _X_SIZE_HINTS()
 
             hints.flags = (if _is_resizable then 16L else 48L fi) | if place? then 5L else 0L fi
-            hints.min_width = _fixed_width
+            let min_size = if _is_resizable then _min_size else null fi
+
+            hints.min_width = min_size?.width ?? _fixed_width
             hints.max_width = _fixed_width
-            hints.min_height = _fixed_height
+            hints.min_height = min_size?.height ?? _fixed_height
             hints.max_height = _fixed_height
 
             if place? then
@@ -370,6 +376,15 @@ namespace Gui is
             fi
 
             _X.set_size_hints(display, window, hints ref)
+        si
+
+        // Sets the smallest size that the user can choose.
+        set_minimum(size: (width: int, height: int)) is
+            if size.width != _fixed_width \/ size.height != _fixed_height then
+                _min_size = size
+                _give_size_hints(null)
+                _X.flush(display)
+            fi
         si
 
         // Asks the window manager to leave out the frame.
@@ -975,8 +990,20 @@ namespace Gui is
         // since.
         _shown: IMAGE?
 
-        open(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] static =>
-            _X11_BASE.connect(width, height) &|> _opened(title, width, height, features, null, 0w)
+        open(
+            title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+        ) -> Ghul.Result[Window, IO.Error] static =>
+            _X11_BASE.connect(width, height) &|> _opened_with_minimum(title, width, height, features, min_size)
+
+        _opened_with_minimum(
+            display: word, title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+        ) -> Window static is
+            let result = _X11_WINDOW(display, title, width, height, features, null, 0w)
+
+            result.set_minimum(min_size)
+
+            return result
+        si
 
         _opened(
             display: word, title: string, width: int, height: int, features: WindowFeature[], place: (x: int, y: int)?, leader: word
@@ -1136,6 +1163,8 @@ namespace Gui is
 
     // A screen with many pixels doesn't make an X11 window larger, so `SHARP`
     // doesn't change anything here.
-    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
-        _X11_WINDOW.open(title, width, height, features)
+    _open_window(
+        title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+    ) -> Ghul.Result[Window, IO.Error] =>
+        _X11_WINDOW.open(title, width, height, features, min_size)
 si

@@ -90,7 +90,7 @@ let window = use open_window("Greeter", 320, 180, [WindowFeature.SHARP, WindowFe
 ```
 
 - `RESIZABLE`: the user can change the size of the window, but can't make it smaller
-  than it opened. You then get a `RESIZED` event, and `width` and `height` have the new
+  than it opened, unless you [give a minimum size](#minimum-size). You then get a `RESIZED` event, and `width` and `height` have the new
   size. Give `present` an image of that size.
 - `SHARP`: some systems show windows at twice their size on a screen with a lot of
   pixels. With this feature, the window's picture has a pixel for each pixel of the
@@ -113,6 +113,15 @@ The user can't move or close a `FRAMELESS` window with the mouse unless your pro
 helps. When they press the left button on the part that you want them to drag it by,
 call `drag()`. The window then follows the pointer until they let go. You can also
 draw something to close it with.
+
+### minimum size
+
+To let the user make a `RESIZABLE` window smaller than it opened, give the smallest
+width and height that your program can draw well:
+
+```ghul
+let window = use open_window("Graphs", 440, 560, [WindowFeature.RESIZABLE], (width = 300, height = 260))!
+```
 
 ### windows that aren't rectangles
 
@@ -185,7 +194,7 @@ open_windows_with((title, width, height) => MyWindow.open(title, width, height))
 ```
 
 If your windows have any of these features, use a function with a fourth argument,
-which is the list of features. For a `WindowGroup`, your class also needs `open_another`
+which is the list of features. A fifth one is the minimum size. For a `WindowGroup`, your class also needs `open_another`
 and `wait_for_any`.
 
 `open_window` then uses that function. To leave the X11 window out of the
