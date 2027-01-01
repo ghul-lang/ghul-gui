@@ -11,8 +11,9 @@ namespace Gui is
         /// twice their size, the window's picture has a pixel for each pixel
         /// of the screen. Its `scale` is then 2.
         SHARP,
-        /// The user can make the window larger, and smaller again, but not
-        /// smaller than it opened. It sends `Event.RESIZED`.
+        /// The user can change the size of the window. They can't make it smaller
+        /// than it opened, unless you give `open_window` a minimum size. It sends
+        /// `Event.RESIZED`.
         RESIZABLE,
         /// The program draws the window's thumbnail: the small picture of the
         /// window that some systems show in a dock. Without this, the system
@@ -194,11 +195,29 @@ namespace Gui is
     ///   2, the picture is twice this size
     /// - features: what to ask for
     open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
-        if let opener = _opener then
-            opener(title, width, height, features)
-        else
-            _open_window(title, width, height, features)
-        fi
+        open_window(title, width, height, features, (width = width, height = height))
+
+    /// Opens a window that the user can make smaller than it opened.
+    ///
+    /// - title: what the window's title bar shows
+    /// - width, height: the size of its picture, in pixels. If its `scale` is
+    ///   2, the picture is twice this size
+    /// - features: what to ask for. Without `WindowFeature.RESIZABLE`, the user
+    ///   can't change the size
+    /// - min_size: the smallest size that the user can choose, measured like
+    ///   `width` and `height`. If it is larger than those, they are used instead
+    open_window(
+        title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+    ) -> Ghul.Result[Window, IO.Error] is
+        let least = (width = Ghul.Math.min(width, min_size.width), height = Ghul.Math.min(height, min_size.height))
+
+        return
+            if let opener = _opener then
+                opener(title, width, height, features, least)
+            else
+                _open_window(title, width, height, features, least)
+            fi
+    si
 
     /// Has `open_window` use a kind of window that `ghul-gui` doesn't
     /// have, for a system without X11. Build with `without_x11` defined
@@ -217,18 +236,31 @@ namespace Gui is
     /// Does the same with an opener that is also given the features that the
     /// program asks for.
     open_windows_with(opener: (string, int, int, WindowFeature[]) -> Ghul.Result[Window, IO.Error]) is
+        open_windows_with(
+            (title: string, width: int, height: int, features: WindowFeature[], _: (width: int, height: int)) => opener(title, width, height, features))
+    si
+
+    /// Does the same with an opener that is also given the minimum size, which
+    /// is never larger than the width and the height.
+    open_windows_with(
+        opener: (string, int, int, WindowFeature[], (width: int, height: int)) -> Ghul.Result[Window, IO.Error]
+    ) is
         _opener = opener
     si
 
-    _opener: ((string, int, int, WindowFeature[]) -> Ghul.Result[Window, IO.Error])?
+    _opener: ((string, int, int, WindowFeature[], (width: int, height: int)) -> Ghul.Result[Window, IO.Error])?
 
     @IF.not.wasm()
     @IF.without_x11()
-    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
+    _open_window(
+        title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+    ) -> Ghul.Result[Window, IO.Error] =>
         Ghul.Result.ERROR(IO.Error.UNSUPPORTED("the program was built without X11"))
 
     @IF.wasm()
-    _open_window(title: string, width: int, height: int, features: WindowFeature[]) -> Ghul.Result[Window, IO.Error] =>
+    _open_window(
+        title: string, width: int, height: int, features: WindowFeature[], min_size: (width: int, height: int)
+    ) -> Ghul.Result[Window, IO.Error] =>
         Ghul.Result.ERROR(IO.Error.UNSUPPORTED("a wasm program doesn't have a display to open a window on"))
 
     /// A window with no display behind it, for tests: it gives out a list of

@@ -51,6 +51,25 @@ an_opener_can_be_given_the_features() is
     assert asked.count == 0
 si
 
+@test()
+an_opener_can_be_given_the_minimum_size() is
+    let asked = LIST[(width: int, height: int)]()
+
+    open_windows_with((_: string, width: int, height: int, _: WindowFeature[], min_size: (width: int, height: int)) -> Ghul.Result[Window, IO.Error] is
+        asked.add(min_size)
+        return Ghul.Result.OK(SCRIPTED_WINDOW(width, height, [Event.CLOSE]))
+    si)
+
+    open_window("Test", 32, 18, [WindowFeature.RESIZABLE], (width = 20, height = 10))!.dispose()
+    open_window("Test", 32, 18, [WindowFeature.RESIZABLE], (width = 20, height = 99))!.dispose()
+    open_window("Test", 32, 18, [WindowFeature.RESIZABLE])!.dispose()
+    open_windows_with(null)
+
+    assert asked[0].width == 20 /\ asked[0].height == 10
+    assert asked[1].width == 20 /\ asked[1].height == 18
+    assert asked[2].width == 32 /\ asked[2].height == 18
+si
+
 // A picture that is all one shade of red.
 picture(red: ubyte) -> Raster.IMAGE is
     let image = Raster.IMAGE(8, 6)
